@@ -41,6 +41,9 @@ export const addActivity       = (...a) => driver.addActivity(...a);
 export const updateActivity    = (...a) => driver.updateActivity(...a);
 export const updateWindow      = (...a) => driver.updateWindow(...a);
 export const archiveActivity   = (...a) => driver.archiveActivity(...a);
+export const updateActivityDetails = (...a) => driver.updateActivityDetails(...a);
+export const proposeDate       = (...a) => driver.proposeDate(...a);
+export const withdrawDateProposal = (...a) => driver.withdrawDateProposal(...a);
 export const updatePlan        = (...a) => driver.updatePlan(...a);
 export const pulse             = (...a) => driver.pulse(...a);
 

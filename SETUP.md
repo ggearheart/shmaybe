@@ -47,6 +47,7 @@ mysteriously.
 | [`supabase-migration-3.sql`](supabase-migration-3.sql) | `whoami()` / `release_participant()` — getting back into your own row |
 | [`supabase-migration-4.sql`](supabase-migration-4.sql) | one level instead of two: the plan is named by its ideas |
 | [`supabase-migration-5.sql`](supabase-migration-5.sql) | invites from any participant, and who may withdraw one |
+| [`supabase-migration-6.sql`](supabase-migration-6.sql) | the activity page: time, place, notes, cap, and the fixed/open fork |
 
 Or just re-paste [`supabase-schema.sql`](supabase-schema.sql), which contains
 every migration and is safe to run over an existing database — including the

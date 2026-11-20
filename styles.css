@@ -495,3 +495,84 @@ dialog select {
 .statusgroup.calmode button { flex: 1; padding: .35rem .5rem; font-size: .76rem; }
 .statusgroup.calmode button[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); }
 .cal-legend .sw.only { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--brand); }
+
+/* ---------- the activity page ---------- */
+.hero-activity { padding: 1rem .95rem; }
+.hero-activity h2 { font-size: 1.3rem; letter-spacing: -.02em; margin-top: .15rem; }
+.hero-activity .lede { margin-top: .3rem; font-size: .92rem; }
+
+.when {
+  display: flex; gap: .55rem; align-items: flex-start;
+  padding: .5rem .6rem; border-radius: 10px; margin-bottom: .7rem;
+  background: var(--surface-2);
+}
+.when b { display: block; font-size: .95rem; }
+.when span { font-size: .78rem; color: var(--ink-3); }
+.when-icon { font-size: .7rem; line-height: 1.5; }
+.when.set { background: var(--yes-soft); }
+.when.set b, .when.set .when-icon { color: var(--yes); }
+.when.searching { background: var(--brand-soft); }
+.when.searching b, .when.searching .when-icon { color: var(--brand); }
+
+.facts { display: grid; gap: .4rem; margin: .8rem 0 0; }
+.facts div { display: flex; gap: .6rem; font-size: .87rem; }
+.facts dt {
+  flex: none; width: 3.6rem; color: var(--ink-3); font-size: .72rem;
+  text-transform: uppercase; letter-spacing: .05em; padding-top: .15rem;
+}
+.facts dd { margin: 0; color: var(--ink); }
+.facts a { color: var(--brand); }
+
+.notes {
+  margin-top: .8rem; padding: .6rem .7rem; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.notes h4 {
+  margin: 0 0 .25rem; font-size: .68rem; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--ink-3);
+}
+.notes p { font-size: .85rem; color: var(--ink-2); line-height: 1.5; }
+
+.respond { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.respond > span {
+  display: block; font-size: .78rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--ink-3); margin-bottom: .4rem;
+}
+.respond .statusgroup button { flex: 1; padding: .5rem .3rem; font-size: .82rem; }
+
+.joinbar {
+  margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line);
+  display: flex; gap: .7rem; align-items: center; flex-wrap: wrap;
+}
+.joinbar p { font-size: .85rem; color: var(--ink-2); flex: 1; min-width: 9rem; }
+
+.proposal {
+  display: flex; gap: .5rem; align-items: center;
+  padding: .5rem 0; border-top: 1px solid var(--line); font-size: .85rem;
+}
+.proposal:first-child { border-top: none; }
+.proposal > div { flex: 1; min-width: 0; }
+.proposal b { display: block; }
+.proposal span { color: var(--ink-2); font-size: .8rem; }
+
+.altline {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  padding: .7rem .8rem; margin-bottom: .5rem; font: inherit; color: var(--ink);
+}
+.altline b { display: block; font-size: .92rem; }
+.altline span { font-size: .78rem; color: var(--ink-3); }
+.altline:hover { border-color: var(--brand); }
+
+/* ---------- the two-path chooser ---------- */
+.pathpick { display: grid; gap: .5rem; }
+.pathpick button {
+  text-align: left; padding: .65rem .75rem; border-radius: 11px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit;
+}
+.pathpick button b { display: block; font-size: .9rem; }
+.pathpick button small { display: block; margin-top: .15rem; font-size: .78rem; color: var(--ink-3); line-height: 1.4; }
+.pathpick button[aria-pressed="true"] {
+  border-color: var(--brand); background: var(--brand-soft);
+}
+.pathpick button[aria-pressed="true"] b { color: var(--brand); }
+.pathpick button[aria-pressed="true"] small { color: var(--ink-2); }

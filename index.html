@@ -34,7 +34,7 @@
     </div>
 
     <form id="create-plan" class="card">
-      <h3>Start a plan</h3>
+      <h3>Start something</h3>
       <label class="field">
         <span>Your name</span>
         <input id="c-name" type="text" placeholder="Greg" autocomplete="given-name" required>
@@ -42,14 +42,48 @@
       <label class="field">
         <span>What do you want to do?</span>
         <input id="c-activity" type="text" placeholder="Kayak to see the bats" required>
-        <p class="hint">This names the plan. Add details later, and anyone who joins
-          can put up an alternative.</p>
       </label>
-      <div class="field-row">
-        <label class="field"><span>No earlier than</span><input id="c-start" type="date" required></label>
-        <label class="field"><span>No later than</span><input id="c-end" type="date" required></label>
+
+      <!-- Step two: the fork. Everything below swaps on this choice. -->
+      <div class="field" style="margin-top:.9rem">
+        <span>Do you know when?</span>
+        <div class="pathpick" id="c-mode">
+          <button type="button" data-mode="fixed" aria-pressed="false">
+            <b>Yes, I've picked a date</b>
+            <small>Put it up and ask everyone yes / no / maybe</small>
+          </button>
+          <button type="button" data-mode="open" aria-pressed="false">
+            <b>Not yet — help me find one</b>
+            <small>Collect what works for people and find the date that leaves
+              the fewest behind</small>
+          </button>
+        </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Create the plan &amp; get a link</button>
+
+      <div id="c-fixed" hidden>
+        <div class="field-row">
+          <label class="field"><span>Date</span><input id="c-date" type="date"></label>
+          <label class="field"><span>Start</span><input id="c-time" type="time"></label>
+          <label class="field"><span>End (optional)</span><input id="c-endtime" type="time"></label>
+        </div>
+        <label class="field"><span>Where</span>
+          <input id="c-location" type="text" placeholder="Nimbus launch ramp"></label>
+        <label class="field"><span>Anything people need to know? (optional)</span>
+          <textarea id="c-notes" placeholder="Bring a headlamp. $15 boat rental, cash."></textarea></label>
+        <label class="field"><span>Cap on numbers (optional)</span>
+          <input id="c-cap" type="number" min="0" step="1" placeholder="no limit" style="width:8rem"></label>
+      </div>
+
+      <div id="c-open" hidden>
+        <div class="field-row">
+          <label class="field"><span>No earlier than</span><input id="c-start" type="date"></label>
+          <label class="field"><span>No later than</span><input id="c-end" type="date"></label>
+        </div>
+        <p class="hint">You can add the time, place and details once the date firms up.</p>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-block" id="c-submit" disabled>
+        Pick one to carry on</button>
       <p id="create-error" class="error" hidden></p>
     </form>
 
@@ -72,13 +106,15 @@
     <div id="join-gate" hidden></div>
 
     <nav class="tabs" role="tablist" id="plan-tabs" hidden>
-      <button class="tab is-active" data-tab="you" role="tab">You</button>
-      <button class="tab" data-tab="group" role="tab">Group</button>
+      <button class="tab is-active" data-tab="activity" role="tab">Activity</button>
+      <button class="tab" data-tab="you" role="tab">You</button>
       <button class="tab" data-tab="when" role="tab">When</button>
+      <button class="tab" data-tab="group" role="tab">People</button>
       <button class="tab" data-tab="ask" role="tab">Ask</button>
     </nav>
 
-    <section id="panel-you" class="panel is-active"></section>
+    <section id="panel-activity" class="panel is-active"></section>
+    <section id="panel-you" class="panel"></section>
     <section id="panel-group" class="panel"></section>
     <section id="panel-when" class="panel"></section>
     <section id="panel-ask" class="panel"></section>

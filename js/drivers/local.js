@@ -36,10 +36,19 @@ const stamp = () => new Date().toISOString();
 
 export const mode = 'local';
 
-export async function createPlan({ title, start, end, activity, name }) {
+export async function createPlan({ title, start, end, activity, name, mode = 'open',
+                                   date = null, startTime = null, endTime = null,
+                                   location = '', notes = '', capacity = null }) {
   const label = String(activity || '').trim() || String(title || '').trim();
   if (!label) throw new Error('Say what you want to do');
-  if (end < start) throw new Error('The window ends before it starts');
+  const fixed = mode === 'fixed';
+  if (fixed && !date) throw new Error('A date is needed when you already know when');
+  // A fixed activity's window only exists so the solver has something to work
+  // with if it ever opens up.
+  let from = fixed ? (start && start < date ? start : date) : start;
+  let to   = fixed ? (end && end > date ? end : date) : end;
+  if (!from || !to) throw new Error('When could this happen?');
+  if (to < from) throw new Error('The window ends before it starts');
   const d = db();
   const slug = slugify();
   const token = uuid();
@@ -49,14 +58,23 @@ export async function createPlan({ title, start, end, activity, name }) {
         interests: {}, updatedAt: stamp() }
     : null;
   d.plans[slug] = {
-    id: uuid(), slug, title: label, createdBy: me ? me.id : null, window: { start, end },
-    activities: [{ id: uuid(), title: label, detail: '', proposedBy: name?.trim() || '', createdAt: stamp() }],
+    id: uuid(), slug, title: label, createdBy: me ? me.id : null, window: { start: from, end: to },
+    activities: [{
+      id: uuid(), title: label, detail: '', proposedBy: name?.trim() || '', createdAt: stamp(),
+      mode: fixed ? 'fixed' : 'open', date: date || null,
+      startTime: startTime || null, endTime: endTime || null,
+      location: location || '', locationUrl: '', notes: notes || '',
+      capacity: capacity || null, proposals: [],
+    }],
     participants: me ? [me] : [],
     updatedAt: stamp(),
   };
-  if (me) me.interests[d.plans[slug].activities[0].id] = { level: 'yes', note: '' };
+  const firstActivity = d.plans[slug].activities[0];
+  if (me) me.interests[firstActivity.id] = { level: 'yes', note: '' };
   write(d);
-  return { slug, participantId: me?.id ?? null, token };
+  // activityId matters now that the activity is the thing being created, and
+  // the SQL side returns it — keep the two in step.
+  return { slug, participantId: me?.id ?? null, token, activityId: firstActivity.id };
 }
 
 export async function getPlan(slug) {
@@ -211,14 +229,18 @@ export async function setInterest(slug, token, activityId, level, note) {
   return { ok: true };
 }
 
-export async function addActivity(slug, token, title, detail = '') {
+export async function addActivity(slug, token, title, detail = '', mode = 'open', date = null, startTime = null) {
   const d = db();
   const me = auth(d, slug, token);
   const p = plan(d, slug);
   if (!String(title || '').trim()) throw new Error('The activity needs a name');
   if (p.activities.length >= 12) throw new Error('That is already a dozen options — retire one first');
+  if (mode === 'fixed' && !date) throw new Error('A fixed activity needs its date');
   const a = { id: uuid(), title: title.trim(), detail: String(detail || '').trim(),
-              proposedBy: me.name, createdAt: stamp() };
+              proposedBy: me.name, createdAt: stamp(),
+              mode: mode === 'fixed' ? 'fixed' : 'open', date: date || null,
+              startTime: startTime || null, endTime: null, location: '', locationUrl: '',
+              notes: '', capacity: null, proposals: [] };
   p.activities.push(a);
   me.interests[a.id] = { level: 'yes', note: '' };   // proposing counts as being up for it
   p.updatedAt = stamp();
@@ -247,6 +269,65 @@ export async function updateWindow(slug, token, start, end) {
   if (end < start) throw new Error('The window ends before it starts');
   const p = plan(d, slug);
   p.window = { start, end };
+  p.updatedAt = stamp();
+  write(d);
+  return { ok: true };
+}
+
+export async function updateActivityDetails(slug, token, activityId, patch) {
+  const d = db();
+  const me = auth(d, slug, token);
+  const p = plan(d, slug);
+  const a = p.activities.find(x => x.id === activityId);
+  if (!a || !(a.proposedBy === me.name || !a.proposedBy)) {
+    throw new Error('Only the person who put this up can edit it');
+  }
+  const map = { title: 'title', detail: 'detail', notes: 'notes', location: 'location',
+                locationUrl: 'locationUrl', capacity: 'capacity', date: 'date',
+                startTime: 'startTime', endTime: 'endTime' };
+  for (const [k, field] of Object.entries(map)) {
+    if (!(k in patch)) continue;
+    if (k === 'title') { if (String(patch[k]).trim()) a.title = String(patch[k]).trim(); }
+    else if (k === 'capacity') a.capacity = Number(patch[k]) || null;
+    else a[field] = patch[k] || (k === 'date' || k.endsWith('Time') ? null : '');
+  }
+  // A date outside the window would vanish from every candidate list.
+  if (patch.date) {
+    if (patch.date < p.window.start) p.window.start = patch.date;
+    if (patch.date > p.window.end) p.window.end = patch.date;
+  }
+  p.updatedAt = stamp();
+  write(d);
+  return { ok: true };
+}
+
+export async function proposeDate(slug, token, activityId, date, startTime, note) {
+  const d = db();
+  const me = auth(d, slug, token);
+  const a = plan(d, slug).activities.find(x => x.id === activityId);
+  if (!a) throw new Error('That activity is not part of this plan');
+  if (!date) throw new Error('Which date?');
+  a.proposals = a.proposals || [];
+  const existing = a.proposals.find(x => x.participantId === me.id && x.date === date);
+  if (existing) { existing.startTime = startTime || null; existing.note = note || ''; }
+  else a.proposals.push({ id: uuid(), participantId: me.id, date,
+                          startTime: startTime || null, note: note || '' });
+  plan(d, slug).updatedAt = stamp();
+  write(d);
+  return { ok: true };
+}
+
+export async function withdrawDateProposal(slug, token, proposalId) {
+  const d = db();
+  const me = auth(d, slug, token);
+  const p = plan(d, slug);
+  let hit = false;
+  for (const a of p.activities) {
+    const before = (a.proposals || []).length;
+    a.proposals = (a.proposals || []).filter(x => !(x.id === proposalId && x.participantId === me.id));
+    if (a.proposals.length !== before) hit = true;
+  }
+  if (!hit) throw new Error('That suggestion is not yours');
   p.updatedAt = stamp();
   write(d);
   return { ok: true };

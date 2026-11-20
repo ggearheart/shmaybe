@@ -36,8 +36,14 @@ async function rpc(fn, args) {
   return data;
 }
 
-export const createPlan = ({ title, start, end, activity, name }) =>
-  rpc('create_plan', { p_title: title, p_start: start, p_end: end, p_activity: activity || '', p_name: name || '' });
+export const createPlan = ({ title, start, end, activity, name, mode = 'open',
+                            date = null, startTime = null, endTime = null,
+                            location = '', notes = '', capacity = null }) =>
+  rpc('create_plan', {
+    p_title: title, p_start: start, p_end: end, p_activity: activity || '', p_name: name || '',
+    p_mode: mode, p_date: date, p_start_time: startTime || null, p_end_time: endTime || null,
+    p_location: location || '', p_notes: notes || '', p_capacity: capacity,
+  });
 
 export const getPlan = slug => rpc('get_plan', { p_slug: slug });
 
@@ -63,8 +69,19 @@ export const removeParticipant = (slug, token, participantId) =>
 export const setInterest = (slug, token, activityId, level, note) =>
   rpc('set_interest', { p_slug: slug, p_token: token, p_activity: activityId, p_level: level, p_note: note ?? null });
 
-export const addActivity = (slug, token, title, detail = '') =>
-  rpc('add_activity', { p_slug: slug, p_token: token, p_title: title, p_detail: detail });
+export const addActivity = (slug, token, title, detail = '', mode = 'open', date = null, startTime = null) =>
+  rpc('add_activity', { p_slug: slug, p_token: token, p_title: title, p_detail: detail,
+                        p_mode: mode, p_date: date, p_start_time: startTime || null });
+
+export const updateActivityDetails = (slug, token, activityId, patch) =>
+  rpc('update_activity_details', { p_slug: slug, p_token: token, p_activity: activityId, p_patch: patch });
+
+export const proposeDate = (slug, token, activityId, date, startTime, note) =>
+  rpc('propose_date', { p_slug: slug, p_token: token, p_activity: activityId,
+                        p_date: date, p_start_time: startTime || null, p_note: note || '' });
+
+export const withdrawDateProposal = (slug, token, proposalId) =>
+  rpc('withdraw_date_proposal', { p_slug: slug, p_token: token, p_proposal: proposalId });
 
 export const updateActivity = (slug, token, activityId, title, detail) =>
   rpc('update_activity', { p_slug: slug, p_token: token, p_activity: activityId,

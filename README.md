@@ -1,10 +1,21 @@
 # Shmaybe
 
-*Maybe, shmaybe.* A scheduling aid for the awkward middle of planning a group
-trip: you've texted five people, they've each replied with a different flavour
-of "yes, but…", and now you have to hold all of it in your head at once.
+*Maybe, shmaybe.* A small app for getting a group to actually do a thing.
 
-This holds it for you.
+The centre of it is **one page per activity** — what it is, when, where, what
+to bring, who's coming — that anyone can open and read without signing up.
+Everything else exists to fill that page in.
+
+There are two ways to start, picked once when you create it:
+
+- **You know when.** Put the date up and ask everyone yes / no / maybe. Anyone
+  who can't make it can counter with a date that would work; the host sees the
+  suggestion and decides.
+- **You only know what.** Say what you want to do, collect what works for
+  people, and let the date-finder grow a date out of everyone's constraints.
+  That finder is the original Shmaybe, and it's still the interesting part:
+  you've texted five people, they've each replied with a different flavour of
+  "yes, but…", and it holds all of that for you.
 
 **No accounts, no logins.** Your spot is held by a token in your browser, so
 there's a private link to carry it to another device, a rename, and a way to
@@ -18,7 +29,8 @@ without it the app still runs, but in one browser only.
 It models planning as a staged constraint search rather than a poll:
 
 1. **A plan is its ideas.** There's no container to name — you say what you
-   want to do, and that names the plan. Anyone who joins can put up an
+   want to do, and that names the plan. Each idea has its own page and its own
+   link. Anyone who joins can put up an
    alternative, and the person who proposed an idea can rename it or add detail
    as it firms up. Renaming the leading idea renames the plan, because they're
    the same thing.

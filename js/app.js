@@ -20,10 +20,12 @@ const state = {
   slug: null,
   plan: null,
   me: null,            // { participantId, token, name }
-  tab: 'you',
+  tab: 'activity',   // the activity page is the centre of the app
   activityId: null,    // which activity the When tab is showing
   suggestions: null,   // parse result for my own note
   editingActivity: null,
+  editingDetails: null,
+  showJoin: false,
   editingUnlock: null,
   editingUnlockDays: null,
   editingUnlockText: null,   // held in state: re-rendering the form would drop it
@@ -77,7 +79,10 @@ async function refresh({ quiet = false } = {}) {
   }
   state.plan = plan;
   if (!state.activityId || !plan.activities.some(a => a.id === state.activityId)) {
-    state.activityId = compareActivities(plan)[0]?.activity.id || null;
+    // The URL names the activity; otherwise the plan's own leading idea.
+    state.activityId = (state.wantActivity && plan.activities.some(a => a.id === state.wantActivity))
+      ? state.wantActivity
+      : (plan.activities[0]?.id || null);
   }
   if (!quiet) render();
   else renderIfIdle();
@@ -123,12 +128,16 @@ function renderHead() {
   const p = state.plan;
   const days = eachDay(p.window.start, p.window.end).filter(d => daysBetween(todayYMD(), d) >= 0);
   const others = Math.max(0, p.activities.length - 1);
+  const act = currentActivity();
+  const people = `${p.participants.length} ${p.participants.length === 1 ? 'person' : 'people'}`;
+  // Once a date is set, "46 candidate days" is noise — the hero says the date.
+  const sub = act?.date
+    ? people
+    : `${esc(fmtRange(p.window.start, p.window.end))} · ${days.length} candidate day${days.length === 1 ? '' : 's'} · ${people}`;
   $('#plan-head').innerHTML = `
     <div class="card planhead">
-      <h2>${esc(p.title)}${others ? `<span class="alt"> +${others} alternative${others === 1 ? '' : 's'}</span>` : ''}</h2>
-      <p class="hint">${esc(fmtRange(p.window.start, p.window.end))} ·
-        ${days.length} candidate day${days.length === 1 ? '' : 's'} ·
-        ${p.participants.length} ${p.participants.length === 1 ? 'person' : 'people'}</p>
+      <h2>${esc(act?.title || p.title)}${others ? `<span class="alt"> +${others} alternative${others === 1 ? '' : 's'}</span>` : ''}</h2>
+      <p class="hint">${sub}</p>
     </div>`;
 
   const pill = $('#mode-pill');
@@ -156,6 +165,8 @@ function renderJoinGate() {
 
   gate.innerHTML = `
     <div class="card">
+      <button class="rm" data-act="hide-join" aria-label="Not now"
+              style="float:right;margin:-.2rem -.2rem 0 0">×</button>
       ${invited ? `
         <h3>Hi ${esc(invited.name)} — is that you?</h3>
         <div class="sugg-list" style="margin-top:.5rem">
@@ -375,6 +386,229 @@ function suggestionBlock(me, sugg) {
           <button class="sugg" data-act="apply-sugg" data-idx="${i}">
             ${esc(s.label)}<small>${esc(s.detail)}</small></button>`).join('')}
       </div>
+    </div>`;
+}
+
+/* ============================================================ Activity page
+ *
+ * The centre of the app. Everything else — the date finder, the roster, the
+ * drafts — exists to fill this page in. It reads without joining, because a
+ * link you can't open until you identify yourself isn't an invitation.
+ * ========================================================================= */
+
+function renderActivity() {
+  const p = state.plan;
+  const a = currentActivity();
+  const box = $('#panel-activity');
+
+  if (!a) {
+    box.innerHTML = `<div class="card empty">Nothing on the table yet.</div>`;
+    return;
+  }
+
+  const me = meRow();
+  const mine = me ? (me.interests?.[a.id]?.level || 'pending') : null;
+  const t = tally(a);
+  const open = a.mode !== 'fixed';
+  const canEdit = me && (!a.proposedBy || a.proposedBy === me.name);
+  const when = fmtWhen(a);
+
+  // --- when: settled, or still being worked out ---------------------------
+  let whenLine, whenTone;
+  if (when) { whenLine = esc(when); whenTone = 'set'; }
+  else if (open) {
+    const view = activityView(p, a.id);
+    const ranked = rankDates(view);
+    const full = ranked.filter(x => x.everyone);
+    const active = activeParticipants(view).length;
+    whenLine = !active ? 'Nobody has said they\'re in yet'
+      : full.length ? `${full.length} date${full.length === 1 ? '' : 's'} work for all ${active} so far`
+      : ranked.length ? `Best so far: ${esc(fmtShort(ranked[0].date))}, ${ranked[0].in.length} of ${active}`
+      : 'No dates left in the window';
+    whenTone = 'searching';
+  } else { whenLine = 'Date not set'; whenTone = 'searching'; }
+
+  const spots = a.capacity
+    ? `${t.taken} of ${a.capacity} ${t.full ? '— full' : 'spots taken'}`
+    : `${t.taken} ${t.taken === 1 ? 'person' : 'people'} in`;
+
+  box.innerHTML = `
+    <div class="card hero-activity">
+      <div class="when ${whenTone}">
+        <span class="when-icon">${whenTone === 'set' ? '●' : '◌'}</span>
+        <div>
+          <b>${whenLine}</b>
+          ${when ? '<span>Set — say if you can make it</span>'
+            : open ? `<span>Still finding a date — <button class="linkbtn" data-act="go-when">help pick one</button></span>`
+            : ''}
+        </div>
+      </div>
+
+      <h2>${esc(a.title)}</h2>
+      ${a.detail ? `<p class="lede">${esc(a.detail)}</p>` : ''}
+
+      <dl class="facts">
+        ${a.location ? `<div><dt>Where</dt><dd>${a.locationUrl
+            ? `<a href="${esc(a.locationUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.location)}</a>`
+            : esc(a.location)}</dd></div>` : ''}
+        <div><dt>Who</dt><dd>${spots}</dd></div>
+        ${a.proposedBy ? `<div><dt>Host</dt><dd>${esc(a.proposedBy)}</dd></div>` : ''}
+      </dl>
+
+      ${a.notes ? `<div class="notes"><h4>Before you come</h4><p>${esc(a.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+
+      ${me ? respondBlock(a, mine, open, t) : `
+        <div class="joinbar">
+          <p>You're reading this as a guest.</p>
+          <button class="btn btn-primary" data-act="show-join">Join to respond</button>
+        </div>`}
+
+      ${canEdit ? `<div class="inline-add" style="margin-top:.7rem">
+        <button class="btn btn-sm" data-act="edit-details">Edit the details</button>
+      </div>` : ''}
+    </div>
+
+    ${state.editingDetails === a.id ? detailsForm(a, p) : ''}
+    ${me && !open ? proposalsBlock(a, me, canEdit) : ''}
+    ${me && open ? openHelpBlock(a, me, canEdit) : ''}
+    ${alternativesBlock(p, a)}`;
+}
+
+/** What you do on this page: say whether you're coming. */
+function respondBlock(a, mine, open, t) {
+  const warn = t.full && mine !== 'yes'
+    ? `<p class="hint">It's at capacity — you can still say yes and the host will see it.</p>` : '';
+  return `
+    <div class="respond">
+      <span>${open ? 'Are you up for this?' : 'Can you make it?'}</span>
+      <div class="statusgroup">
+        ${[['yes', open ? 'In' : "I'll be there"], ['maybe', 'Maybe'], ['no', open ? 'Out' : "Can't"]]
+          .map(([v, label]) => `<button data-act="interest" data-activity="${a.id}"
+             data-status="${v}" aria-pressed="${mine === v}">${label}</button>`).join('')}
+      </div>
+      ${warn}
+      ${state.optOut?.activityId === a.id ? counterOffer(a, state.optOut.level) : ''}
+    </div>`;
+}
+
+/** Fixed mode: "can't do the 5th, but the 12th works." */
+function proposalsBlock(a, me, canEdit) {
+  const list = a.proposals || [];
+  const nameOf = id => state.plan.participants.find(x => x.id === id)?.name || 'someone';
+  const mineLevel = me.interests?.[a.id]?.level;
+  return `
+    <div class="card">
+      <h3>Another date?</h3>
+      <p class="hint">${mineLevel === 'no'
+        ? "You said you can't make it — if a different date would work, say which. The host sees it and can move the date."
+        : "If the date moved, when would be better? Suggestions go to the host; nothing changes on its own."}</p>
+
+      ${list.length ? `<div style="margin-top:.6rem">${list.map(x => `
+        <div class="proposal">
+          <div>
+            <b>${esc(fmtLong(x.date))}${x.startTime ? ` · ${esc(fmtTime(x.startTime))}` : ''}</b>
+            <span>${esc(nameOf(x.participantId))}${x.note ? ` — “${esc(x.note)}”` : ''}</span>
+          </div>
+          ${canEdit ? `<button class="btn btn-sm btn-primary" data-act="adopt-date"
+             data-val="${x.date}" data-time="${x.startTime || ''}">Move to this</button>` : ''}
+          ${x.participantId === me.id
+            ? `<button class="rm" data-act="rm-proposal" data-val="${x.id}" aria-label="Withdraw">×</button>` : ''}
+        </div>`).join('')}</div>` : ''}
+
+      <form data-act="propose-form" data-val="${a.id}" class="inline-add" style="margin-top:.6rem">
+        <input name="date" type="date" required>
+        <input name="time" type="time" style="width:7.5rem">
+        <input name="note" type="text" placeholder="why that one's better" style="flex:1;min-width:8rem">
+        <button type="submit" class="btn btn-sm">Suggest it</button>
+      </form>
+    </div>`;
+}
+
+/** Open mode: the date finder, summarised, with the host's way to settle it. */
+function openHelpBlock(a, me, canEdit) {
+  const view = activityView(state.plan, a.id);
+  const ranked = rankDates(view);
+  const active = activeParticipants(view).length;
+  const top = ranked.slice(0, 3);
+  return `
+    <div class="card">
+      <h3>${a.date ? 'Change the date?' : 'Working out when'}</h3>
+      ${active ? `
+        <p class="hint">${a.date
+          ? `Set for ${esc(fmtLong(a.date))}. These still score best if you want to move it.`
+          : 'Scored from everyone\'s availability.'} The full picture is on
+          the <button class="linkbtn" data-act="go-when">When</button> tab.</p>
+        <div style="margin-top:.5rem">
+          ${top.map(sc => `
+            <div class="proposal">
+              <div>
+                <b>${esc(fmtLong(sc.date))}</b>
+                <span>${sc.in.length} of ${active}${sc.everyone ? ' — everyone' : ''}</span>
+              </div>
+              ${canEdit && sc.date !== a.date ? `<button class="btn btn-sm ${sc.everyone && !a.date ? 'btn-primary' : ''}"
+                 data-act="adopt-date" data-val="${sc.date}" data-time="">${a.date ? 'Move to this' : 'Set this date'}</button>`
+                : sc.date === a.date ? '<span class="pill good">set</span>' : ''}
+            </div>`).join('') || '<p class="hint">No dates left in the window.</p>'}
+        </div>
+        <p class="hint" style="margin-top:.6rem">
+          <button class="linkbtn" data-act="go-you">Add your own availability</button> if you haven't.</p>`
+        : `<p class="hint">Nobody's given their availability yet.
+            <button class="linkbtn" data-act="go-you">Start with yours</button>.</p>`}
+    </div>`;
+}
+
+function alternativesBlock(p, current) {
+  const others = p.activities.filter(a => a.id !== current.id);
+  if (!others.length) return '';
+  return `
+    <h3 class="sectionhead">Instead of this</h3>
+    ${others.map(a => {
+      const t = tally(a);
+      const when = fmtWhen(a);
+      return `
+        <button class="card actline altline" data-act="switch-activity" data-val="${a.id}">
+          <b>${esc(a.title)}</b>
+          <span>${when ? esc(when) : 'no date yet'} · ${t.taken} in${a.proposedBy ? ` · ${esc(a.proposedBy)}` : ''}</span>
+        </button>`;
+    }).join('')}`;
+}
+
+/** Edit everything the page shows, in one form. */
+function detailsForm(a, p) {
+  return `
+    <div class="card">
+      <h3>Edit “${esc(a.title)}”</h3>
+      <form data-act="details-form" data-val="${a.id}">
+        <label class="field"><span>What is it?</span>
+          <input name="title" type="text" value="${esc(a.title)}" required></label>
+        <label class="field"><span>One-line description</span>
+          <input name="detail" type="text" value="${esc(a.detail || '')}"
+            placeholder="easy paddle, back before dark"></label>
+        <div class="field-row">
+          <label class="field"><span>Date</span>
+            <input name="date" type="date" value="${a.date || ''}"></label>
+          <label class="field"><span>Start</span>
+            <input name="startTime" type="time" value="${(a.startTime || '').slice(0,5)}"></label>
+          <label class="field"><span>End</span>
+            <input name="endTime" type="time" value="${(a.endTime || '').slice(0,5)}"></label>
+        </div>
+        ${a.mode !== 'fixed' ? '<p class="hint">Setting a date here settles it for everyone.</p>' : ''}
+        <label class="field"><span>Where</span>
+          <input name="location" type="text" value="${esc(a.location || '')}"
+            placeholder="Nimbus launch ramp"></label>
+        <label class="field"><span>Map or website link (optional)</span>
+          <input name="locationUrl" type="url" value="${esc(a.locationUrl || '')}"
+            placeholder="https://maps.app.goo.gl/…"></label>
+        <label class="field"><span>Before you come</span>
+          <textarea name="notes" placeholder="what to bring, cost, parking">${esc(a.notes || '')}</textarea></label>
+        <label class="field"><span>Cap on numbers</span>
+          <input name="capacity" type="number" min="0" step="1" value="${a.capacity || ''}"
+            placeholder="no limit" style="width:8rem"></label>
+        <div class="inline-add">
+          <button type="submit" class="btn btn-sm btn-primary">Save</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="details-cancel">Cancel</button>
+        </div>
+      </form>
     </div>`;
 }
 
@@ -797,26 +1031,40 @@ function render() {
 
   renderHead();
 
-  if (!state.me) return renderJoinGate();
-  if (!meRow()) {
+  if (state.me && !meRow()) {
     // The token no longer matches anything (plan reset, row removed).
     api.forgetIdentity(state.slug);
     state.me = null;
-    return renderJoinGate();
   }
 
-  $('#join-gate').hidden = true;
+  // A link you can't open until you identify yourself isn't an invitation, so
+  // the page reads without joining. The gate is a step, not a wall.
+  if (!state.me && state.showJoin) { renderJoinGate(); }
+  else { $('#join-gate').hidden = true; }
   $('#plan-tabs').hidden = false;
 
-  const v = verdict(activityView(state.plan, state.activityId));
+  const act = currentActivity();
   const vb = $('#verdict');
-  vb.hidden = false;
-  vb.textContent = v.text;
-  vb.className = 'verdict ' + v.tone;
+  if (act && act.mode === 'fixed' && act.date) {
+    // A set activity has no verdict to give — the date is the answer.
+    vb.hidden = true;
+  } else {
+    const v = verdict(activityView(state.plan, state.activityId));
+    vb.hidden = false;
+    vb.textContent = v.text;
+    vb.className = 'verdict ' + v.tone;
+  }
 
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('is-active', t.dataset.tab === state.tab));
+  // Without an identity there is nothing personal to show or ask.
+  const guest = !state.me;
+  document.querySelectorAll('.tab').forEach(t => {
+    t.hidden = guest && (t.dataset.tab === 'you' || t.dataset.tab === 'ask');
+    t.classList.toggle('is-active', t.dataset.tab === state.tab);
+  });
+  if (guest && (state.tab === 'you' || state.tab === 'ask')) state.tab = 'activity';
   document.querySelectorAll('.panel').forEach(el => el.classList.toggle('is-active', el.id === 'panel-' + state.tab));
 
+  if (state.tab === 'activity') renderActivity();
   if (state.tab === 'you') renderYou();
   if (state.tab === 'group') renderGroup();
   if (state.tab === 'when') renderWhen();
@@ -1178,6 +1426,37 @@ document.addEventListener('click', async e => {
       break;
 
     case 'go-group': state.tab = 'group'; render(); break;
+    case 'go-when': state.tab = 'when'; render(); break;
+    case 'go-you': state.tab = 'you'; render(); break;
+    case 'show-join': state.showJoin = true; render(); break;
+    case 'hide-join': state.showJoin = false; render(); break;
+    case 'switch-activity':
+      state.activityId = btn.dataset.val;
+      state.openDates.clear();
+      history.replaceState({}, '', `?p=${state.slug}&a=${btn.dataset.val}`);
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      break;
+
+    case 'edit-details': state.editingDetails = currentActivity().id; render(); break;
+    case 'details-cancel': state.editingDetails = null; render(); break;
+
+    case 'adopt-date':
+      await guard(async () => {
+        const a = currentActivity();
+        await api.updateActivityDetails(state.slug, state.me.token, a.id,
+          { date: btn.dataset.val, startTime: btn.dataset.time || a.startTime || null });
+        await refresh();
+        toast(`Set for ${fmtLong(btn.dataset.val)}.`);
+      });
+      break;
+
+    case 'rm-proposal':
+      await guard(async () => {
+        await api.withdrawDateProposal(state.slug, state.me.token, btn.dataset.val);
+        await refresh();
+      });
+      break;
 
     case 'copy-invite': copyText(state.invite.url, () => toast('Link copied.')); break;
     case 'copy-invite-text':
@@ -1243,15 +1522,41 @@ function copyText(text, done) {
 
 /* ---------------------------------------------------------------- forms --- */
 
+// The fork is a one-time choice, so nothing is submittable until it's made.
+let createMode = null;
+$('#c-mode').addEventListener('click', e => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn) return;
+  createMode = btn.dataset.mode;
+  $('#c-mode').querySelectorAll('[data-mode]').forEach(b =>
+    b.setAttribute('aria-pressed', String(b.dataset.mode === createMode)));
+  $('#c-fixed').hidden = createMode !== 'fixed';
+  $('#c-open').hidden = createMode !== 'open';
+  const sub = $('#c-submit');
+  sub.disabled = false;
+  sub.textContent = createMode === 'fixed'
+    ? 'Put it up & get the link' : 'Start finding a date';
+  $('#c-date').required = createMode === 'fixed';
+  $('#c-start').required = $('#c-end').required = createMode === 'open';
+});
+
 $('#create-plan').addEventListener('submit', async e => {
   e.preventDefault();
   const err = $('#create-error');
   err.hidden = true;
+  if (!createMode) return;
   await guard(async () => {
     const idea = $('#c-activity').value.trim();
     const res = await api.createPlan({
-      title: idea, start: $('#c-start').value, end: $('#c-end').value,
-      activity: idea, name: $('#c-name').value.trim(),
+      title: idea, activity: idea, name: $('#c-name').value.trim(), mode: createMode,
+      start: createMode === 'open' ? $('#c-start').value : null,
+      end: createMode === 'open' ? $('#c-end').value : null,
+      date: createMode === 'fixed' ? $('#c-date').value : null,
+      startTime: createMode === 'fixed' ? ($('#c-time').value || null) : null,
+      endTime: createMode === 'fixed' ? ($('#c-endtime').value || null) : null,
+      location: createMode === 'fixed' ? $('#c-location').value.trim() : '',
+      notes: createMode === 'fixed' ? $('#c-notes').value.trim() : '',
+      capacity: createMode === 'fixed' && $('#c-cap').value ? Number($('#c-cap').value) : null,
     });
     state.slug = res.slug;
     state.me = { participantId: res.participantId, token: res.token, name: $('#c-name').value.trim() };
@@ -1285,6 +1590,35 @@ document.addEventListener('submit', async e => {
         else throw err;
       }
     });
+  }
+  if (e.target.dataset.act === 'details-form') {
+    e.preventDefault();
+    const f = e.target.elements;
+    await guard(async () => {
+      await api.updateActivityDetails(state.slug, state.me.token, e.target.dataset.val, {
+        title: f.title.value.trim(), detail: f.detail.value.trim(),
+        date: f.date.value || '', startTime: f.startTime.value || '', endTime: f.endTime.value || '',
+        location: f.location.value.trim(), locationUrl: f.locationUrl.value.trim(),
+        notes: f.notes.value, capacity: f.capacity.value ? Number(f.capacity.value) : 0,
+      });
+      state.editingDetails = null;
+      await refresh();
+      toast('Updated.');
+    });
+    return;
+  }
+  if (e.target.dataset.act === 'propose-form') {
+    e.preventDefault();
+    const f = e.target.elements;
+    if (!f.date.value) return;
+    await guard(async () => {
+      await api.proposeDate(state.slug, state.me.token, e.target.dataset.val,
+        f.date.value, f.time.value || null, f.note.value.trim());
+      f.date.value = ''; f.time.value = ''; f.note.value = '';
+      await refresh();
+      toast('Suggested — the host can see it.');
+    });
+    return;
   }
   if (e.target.dataset.act === 'invite-form') {
     e.preventDefault();
@@ -1384,18 +1718,21 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
   const slug = params.get('p');
   if (!slug) { renderLanding(); return; }
   state.slug = slug;
+  // ?a= names which activity's page to open; the plan's leading idea otherwise.
+  state.wantActivity = params.get('a');
+  state.invitedAs = params.get('for');
   state.me = api.identity(slug);
   $('#loading').hidden = false;
 
-  // A personal link carries a claim token. Verify it before trusting it, then
-  // strip it from the address bar so it stops riding along in history and
-  // screenshots.
-  state.invitedAs = params.get('for');
-  if (state.invitedAs) history.replaceState({}, '', `?p=${encodeURIComponent(slug)}`);
+  if (state.invitedAs) {
+    history.replaceState({}, '', `?p=${encodeURIComponent(slug)}`
+      + (state.wantActivity ? `&a=${encodeURIComponent(state.wantActivity)}` : ''));
+  }
 
   const token = params.get('me');
   if (token) {
-    history.replaceState({}, '', `?p=${encodeURIComponent(slug)}`);
+    history.replaceState({}, '', `?p=${encodeURIComponent(slug)}`
+      + (state.wantActivity ? `&a=${encodeURIComponent(state.wantActivity)}` : ''));
     try {
       const who = await api.whoami(slug, token);
       if (who) {
@@ -1549,6 +1886,42 @@ function renderThread() {
         <button class="btn btn-sm btn-ghost" data-act="thread-back-review">Back</button>
       </div>`;
   }
+}
+
+/** "6:00pm", "6:00–9:00pm" — times come back from Postgres as HH:MM:SS. */
+function fmtTime(t) {
+  if (!t) return '';
+  const [h, m] = String(t).split(':').map(Number);
+  const ap = h >= 12 ? 'pm' : 'am';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return m ? `${hh}:${String(m).padStart(2, '0')}${ap}` : `${hh}${ap}`;
+}
+function fmtWhen(a) {
+  if (!a.date) return null;
+  const t = a.startTime
+    ? (a.endTime ? `${fmtTime(a.startTime)}–${fmtTime(a.endTime)}` : fmtTime(a.startTime))
+    : '';
+  return t ? `${fmtLong(a.date)} · ${t}` : fmtLong(a.date);
+}
+
+/** The activity the page is centred on. */
+function currentActivity() {
+  const list = state.plan?.activities || [];
+  return list.find(a => a.id === state.activityId) || list[0] || null;
+}
+
+function activityURL(a) {
+  return a ? `${shareURL()}&a=${a.id}` : shareURL();
+}
+
+/** Who's in / maybe / out for one activity, and whether the cap is reached. */
+function tally(a) {
+  const by = { yes: [], maybe: [], no: [], pending: [] };
+  for (const p of state.plan.participants) {
+    by[p.interests?.[a.id]?.level || 'pending'].push(p);
+  }
+  const taken = by.yes.length;
+  return { ...by, taken, full: a.capacity ? taken >= a.capacity : false };
 }
 
 function activityTitle(id) {
