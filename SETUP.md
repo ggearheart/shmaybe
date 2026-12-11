@@ -83,6 +83,23 @@ the link, which the per-person claim token would otherwise forbid. The rule:
 unclaimed**. The moment someone joins, `fill_in_for` refuses and the UI shows
 their card as read-only, pointing you at the nudge drafts instead.
 
+## Why link previews say "Shmaybe" and not the activity
+
+When you paste a final link into Messages or Slack, the preview card comes from
+a crawler that fetches the URL and reads its `<meta>` tags. Crawlers don't run
+JavaScript. This is a static site on GitHub Pages: every `?go=` link serves the
+same `index.html`, and the activity's name only arrives afterwards, from
+Supabase, in the browser. So the card can only ever show the generic tags.
+
+What *does* name the activity: the browser tab, the bookmark, the history
+entry, and the title the mobile share sheet picks up — all of which read
+`document.title`, which the app sets per activity.
+
+Making the card itself name the activity needs something that can render HTML
+per code before the browser gets it — a Supabase Edge Function serving
+`/go/<code>` with the real `og:title`, then handing off to the app. That moves
+the shareable link onto a `supabase.co` address, which is the trade.
+
 ## How it's secured without a login
 
 There are no accounts, which means the usual row-level-security-by-user-id
