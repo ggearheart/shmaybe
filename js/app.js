@@ -50,6 +50,7 @@ const state = {
   editingActivity: null,
   editingDetails: null,
   showJoin: false,
+  showAll: { upcoming: false, past: false },
   finalizing: null,
   finalCode: null,      // set when the URL is a ?go= link
   final: null,          // the payload behind that code
@@ -125,29 +126,95 @@ function renderIfIdle() {
 /* ================================================================== landing */
 
 function renderLanding() {
+  setPageTitle(null);
   $('#view-landing').hidden = false;
   $('#view-plan').hidden = true;
+  $('#view-final').hidden = true;
   $('#loading').hidden = true;
   $('#verdict').hidden = true;
   $('#share-btn').hidden = true;
   $('#mode-pill').hidden = true;
 
-  const known = api.knownPlans();
-  $('#known-plans').innerHTML = known.length ? `
-    <div class="card">
-      <h3>Plans you're in</h3>
-      <div style="margin-top:.4rem">
-        ${known.map(k => `
-          <a class="planlink" href="?p=${encodeURIComponent(k.slug)}">
-            <b>${esc(k.title || k.slug)}</b><span>as ${esc(k.name || 'you')}</span></a>`).join('')}
-      </div>
-    </div>` : '';
-
   if (!$('#c-start').value) {
     $('#c-start').value = todayYMD();
     $('#c-end').value = addDays(todayYMD(), 45);
   }
+  loadYourEvents();
 }
+
+const SHOWN = 5;
+
+/** One row in the home list. */
+function eventRow(c, past) {
+  const when = c.date
+    ? (c.startTime ? `${fmtShort(c.date)} · ${fmtTime(c.startTime)}` : fmtShort(c.date))
+    : 'no date yet';
+  const away = c.date ? daysBetween(todayYMD(), c.date) : null;
+  const soon = away !== null && away >= 0 && away <= 7;
+  const bits = [
+    c.comingCount ? `${c.comingCount} in` : null,
+    c.activityCount > 1 ? `${c.activityCount} ideas` : null,
+    c.location || null,
+  ].filter(Boolean);
+
+  return `
+    <a class="eventrow${past ? ' is-past' : ''}" href="?p=${encodeURIComponent(c.slug)}&a=${c.activityId}">
+      <span class="eventwhen${soon ? ' soon' : ''}${!c.date ? ' nodate' : ''}">${esc(when)}</span>
+      <span class="eventmain">
+        <b>${esc(c.title)}</b>
+        ${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}
+      </span>
+      ${c.finalCode ? '<span class="pill good">final</span>' : ''}
+    </a>`;
+}
+
+/**
+ * The home list. Undated plans count as upcoming: still working out when is
+ * not the same as already over, and burying them under "past" would hide the
+ * ones that most need a nudge.
+ */
+async function loadYourEvents() {
+  const box = $('#known-plans');
+  const known = api.knownPlans();
+  if (!known.length) { box.innerHTML = ''; return; }
+
+  box.innerHTML = '<div class="card"><p class="hint">Looking up your events…</p></div>';
+  let cards;
+  try {
+    cards = await api.getPlanCards(known.map(k => k.slug));
+  } catch (e) {
+    console.warn('Could not load your events:', e);
+    box.innerHTML = `<div class="card"><h3>Your events</h3>
+      <p class="hint">Couldn't reach the server just now.</p></div>`;
+    return;
+  }
+
+  api.pruneIdentities(cards.map(c => c.slug));
+  if (!cards.length) { box.innerHTML = ''; return; }
+
+  const today = todayYMD();
+  const upcoming = cards.filter(c => !c.date || c.date >= today)
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const past = cards.filter(c => c.date && c.date < today)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const section = (title, list, isPast) => {
+    if (!list.length) return '';
+    const showAll = state.showAll[isPast ? 'past' : 'upcoming'];
+    const shown = showAll ? list : list.slice(0, SHOWN);
+    return `
+      <div class="card">
+        <h3>${title}${list.length > SHOWN ? ` <span class="alt">${list.length}</span>` : ''}</h3>
+        <div class="eventlist">${shown.map(c => eventRow(c, isPast)).join('')}</div>
+        ${list.length > SHOWN ? `<button class="linkbtn" data-act="show-all"
+          data-val="${isPast ? 'past' : 'upcoming'}">
+          ${showAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}
+      </div>`;
+  };
+
+  box.innerHTML = section('Coming up', upcoming, false) + section('Already happened', past, true);
+}
+
 
 /* ============================================================== plan header */
 
@@ -1612,6 +1679,10 @@ document.addEventListener('click', async e => {
 
     case 'go-group': state.tab = 'group'; render(); break;
     case 'go-when': state.tab = 'when'; render(); break;
+    case 'show-all':
+      state.showAll[btn.dataset.val] = !state.showAll[btn.dataset.val];
+      loadYourEvents();
+      break;
 
     case 'final-start': state.finalizing = currentActivity().id; render(); break;
     case 'final-cancel': state.finalizing = null; render(); break;

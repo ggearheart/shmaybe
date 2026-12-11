@@ -11,6 +11,9 @@ is happening, posted whatever the date-finder concluded. Anyone can open it —
 including people who were never part of the planning — see what and when and
 where, and say they're coming or that they'll try. No account, no joining.
 
+The home page lists the events this browser is part of, split into what's
+coming up and what already happened — five each, soonest first.
+
 There are two ways to start, picked once when you create it:
 
 - **You know when.** Put the date up and ask everyone yes / no / maybe. Anyone

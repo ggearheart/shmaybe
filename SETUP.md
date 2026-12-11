@@ -49,6 +49,7 @@ mysteriously.
 | [`supabase-migration-5.sql`](supabase-migration-5.sql) | invites from any participant, and who may withdraw one |
 | [`supabase-migration-6.sql`](supabase-migration-6.sql) | the activity page: time, place, notes, cap, and the fixed/open fork |
 | [`supabase-migration-7.sql`](supabase-migration-7.sql) | the final call, its public link and walk-up replies — **also repairs a duplicate `create_plan`** |
+| [`supabase-migration-8.sql`](supabase-migration-8.sql) | `get_plan_cards()` — the upcoming/past lists on the home page |
 
 Or just re-paste [`supabase-schema.sql`](supabase-schema.sql), which contains
 every migration and is safe to run over an existing database — including the

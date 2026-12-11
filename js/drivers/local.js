@@ -92,6 +92,34 @@ export async function getPlan(slug) {
   };
 }
 
+export async function getPlanCards(slugs) {
+  const d = db();
+  const today = new Date().toISOString().slice(0, 10);
+  const out = [];
+  for (const slug of (slugs || []).slice(0, 60)) {
+    const p = d.plans[slug];
+    if (!p || !p.activities.length) continue;
+    // Whatever is happening next: a future date first, then something still
+    // undated (being worked out is not the same as being over), then the most
+    // recent thing that already happened.
+    const rank = a => (a.date == null ? 1 : a.date >= today ? 0 : 2);
+    const a = [...p.activities].sort((x, y) =>
+      rank(x) - rank(y)
+      || (rank(x) === 0 ? (x.date < y.date ? -1 : 1)
+         : rank(x) === 2 ? (x.date > y.date ? -1 : 1)
+         : (x.createdAt < y.createdAt ? -1 : 1)))[0];
+    out.push({
+      slug, activityId: a.id, title: a.title, detail: a.detail || '',
+      date: a.date || null, startTime: a.startTime || null, location: a.location || '',
+      mode: a.mode || 'open', finalCode: a.finalizedAt ? a.finalCode : null,
+      activityCount: p.activities.length,
+      peopleCount: p.participants.length,
+      comingCount: p.participants.filter(x => x.interests?.[a.id]?.level === 'yes').length,
+    });
+  }
+  return out;
+}
+
 export async function whoami(slug, token) {
   const p = db().plans[slug];
   if (!p) return null;

@@ -47,6 +47,8 @@ export const createPlan = ({ title, start, end, activity, name, mode = 'open',
 
 export const getPlan = slug => rpc('get_plan', { p_slug: slug });
 
+export const getPlanCards = slugs => rpc('get_plan_cards', { p_slugs: slugs });
+
 export const whoami = (slug, token) => rpc('whoami', { p_slug: slug, p_token: token });
 
 export const releaseParticipant = (slug, token) =>

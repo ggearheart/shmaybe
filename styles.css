@@ -620,3 +620,29 @@ dialog select {
 /* Links inside text people typed. */
 .callout a, .notes a, .quote a { color: var(--brand); text-decoration: underline; }
 .callout a { word-break: break-word; }
+
+/* ---------- your events, on the home page ---------- */
+.eventlist { margin-top: .4rem; }
+.eventrow {
+  display: flex; align-items: baseline; gap: .7rem;
+  padding: .55rem 0; border-top: 1px solid var(--line);
+  text-decoration: none; color: var(--ink);
+}
+.eventrow:first-child { border-top: none; }
+.eventrow:hover b { color: var(--brand); }
+.eventwhen {
+  flex: none; width: 6.6rem; font-size: .78rem; font-weight: 700;
+  color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.eventwhen.soon { color: var(--brand); }
+.eventwhen.nodate { font-weight: 500; font-style: italic; }
+.eventmain { flex: 1; min-width: 0; }
+.eventmain b { display: block; font-size: .92rem; }
+.eventmain small { display: block; font-size: .76rem; color: var(--ink-3); margin-top: .1rem; }
+.eventrow.is-past { opacity: .62; }
+.eventrow.is-past:hover { opacity: 1; }
+@media (max-width: 420px) {
+  .eventrow { flex-wrap: wrap; gap: .15rem .7rem; }
+  .eventwhen { width: auto; order: 2; }
+  .eventmain { flex-basis: 100%; }
+}

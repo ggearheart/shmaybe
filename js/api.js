@@ -29,6 +29,7 @@ export const isShared = driver.mode === 'supabase';
 
 export const createPlan        = (...a) => driver.createPlan(...a);
 export const getPlan           = (...a) => driver.getPlan(...a);
+export const getPlanCards      = (...a) => driver.getPlanCards(...a);
 export const whoami            = (...a) => driver.whoami(...a);
 export const releaseParticipant = (...a) => driver.releaseParticipant(...a);
 export const joinPlan          = (...a) => driver.joinPlan(...a);
@@ -65,6 +66,17 @@ export function rememberIdentity(slug, id) {
   all[slug] = id;
   localStorage.setItem(ID_KEY, JSON.stringify(all));
 }
+/** Drop plans that no longer resolve, so the list can't grow stale forever. */
+export function pruneIdentities(liveSlugs) {
+  const all = identities();
+  const live = new Set(liveSlugs);
+  let changed = false;
+  for (const slug of Object.keys(all)) {
+    if (!live.has(slug)) { delete all[slug]; changed = true; }
+  }
+  if (changed) localStorage.setItem(ID_KEY, JSON.stringify(all));
+}
+
 export function forgetIdentity(slug) {
   const all = identities();
   delete all[slug];
