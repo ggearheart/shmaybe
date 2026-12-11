@@ -576,3 +576,43 @@ dialog select {
 }
 .pathpick button[aria-pressed="true"] b { color: var(--brand); }
 .pathpick button[aria-pressed="true"] small { color: var(--ink-2); }
+
+/* ---------- the final call ---------- */
+.finalcard { padding: 1.2rem 1rem; text-align: center; }
+.finalcard h1 { font-size: 1.5rem; letter-spacing: -.02em; margin: .5rem 0 0; }
+.finalcard .lede { margin-top: .3rem; }
+
+.bigwhen { margin: 1rem 0 .3rem; }
+.bigwhen b { display: block; font-size: 1.15rem; color: var(--brand); letter-spacing: -.01em; }
+.bigwhen span { font-size: 1rem; color: var(--ink-2); }
+.bigwhere { font-size: .95rem; color: var(--ink-2); }
+.bigwhere a { color: var(--brand); }
+
+.callout {
+  margin: .9rem 0 0; padding: .7rem .8rem; border-radius: 11px;
+  background: var(--brand-soft); color: var(--ink); font-size: .92rem; line-height: 1.5;
+  text-align: left;
+}
+.finalcard .notes { text-align: left; }
+
+.whoscoming { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.whoscoming h4 {
+  margin: 0 0 .3rem; font-size: .72rem; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--ink-3);
+}
+.whoscoming p { font-size: .9rem; color: var(--ink); }
+.whoscoming .trying { margin-top: .3rem; font-size: .84rem; color: var(--ink-3); }
+
+.finalcard .respond { text-align: left; }
+.finalcard .respond input[type="text"] {
+  width: 100%; margin-bottom: .4rem; padding: .55rem .6rem; font: inherit;
+  color: var(--ink); background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.final-live { border-color: var(--brand); }
+#final-url {
+  width: 100%; padding: .5rem .6rem; font: inherit; font-size: .82rem; color: var(--ink);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px;
+}
+.finalfoot { text-align: center; font-size: .78rem; color: var(--ink-3); margin-top: .8rem; }
+.finalfoot a { color: var(--ink-3); }

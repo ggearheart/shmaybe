@@ -26,6 +26,9 @@ const state = {
   editingActivity: null,
   editingDetails: null,
   showJoin: false,
+  finalizing: null,
+  finalCode: null,      // set when the URL is a ?go= link
+  final: null,          // the payload behind that code
   editingUnlock: null,
   editingUnlockDays: null,
   editingUnlockText: null,   // held in state: re-rendering the form would drop it
@@ -465,9 +468,12 @@ function renderActivity() {
 
       ${canEdit ? `<div class="inline-add" style="margin-top:.7rem">
         <button class="btn btn-sm" data-act="edit-details">Edit the details</button>
+        ${a.finalizedAt ? '' : '<button class="btn btn-sm" data-act="final-start">Post the final call</button>'}
       </div>` : ''}
     </div>
 
+    ${a.finalizedAt ? finalPosted(a, canEdit) : ''}
+    ${state.finalizing === a.id ? finalForm(a) : ''}
     ${state.editingDetails === a.id ? detailsForm(a, p) : ''}
     ${me && !open ? proposalsBlock(a, me, canEdit) : ''}
     ${me && open ? openHelpBlock(a, me, canEdit) : ''}
@@ -571,6 +577,69 @@ function alternativesBlock(p, current) {
           <span>${when ? esc(when) : 'no date yet'} · ${t.taken} in${a.proposedBy ? ` · ${esc(a.proposedBy)}` : ''}</span>
         </button>`;
     }).join('')}`;
+}
+
+/**
+ * The final call: a short public link that says this is happening, posted
+ * whatever the date-finder concluded. People who were never in the plan can
+ * open it and say they'll try, without joining anything.
+ */
+function finalForm(a) {
+  const best = (() => {
+    if (a.date) return a.date;
+    const r = rankDates(activityView(state.plan, a.id));
+    return r[0]?.date || '';
+  })();
+  return `
+    <div class="card">
+      <h3>Post the final call</h3>
+      <p class="hint">This is the last-ditch link — the one you send when planning
+        is over, however it ended. It doesn't have to match what the date-finder
+        worked out, and whoever opens it can say they'll try without joining.</p>
+      <form data-act="final-form" data-val="${a.id}" style="margin-top:.6rem">
+        <div class="field-row">
+          <label class="field"><span>Date</span>
+            <input name="date" type="date" value="${a.date || best}" required></label>
+          <label class="field"><span>Start</span>
+            <input name="startTime" type="time" value="${(a.startTime || '').slice(0,5)}"></label>
+          <label class="field"><span>End</span>
+            <input name="endTime" type="time" value="${(a.endTime || '').slice(0,5)}"></label>
+        </div>
+        <label class="field"><span>Where</span>
+          <input name="location" type="text" value="${esc(a.location || '')}"
+            placeholder="Nimbus launch ramp"></label>
+        <label class="field"><span>The call</span>
+          <textarea name="note" placeholder="Going ahead regardless — join if you can. We'll wait until 5:45 at the ramp."
+            >${esc(a.finalNote || '')}</textarea>
+          <p class="hint">What you'd text the group. Shown at the top of the link.</p></label>
+        <label class="field"><span>Cap on numbers</span>
+          <input name="capacity" type="number" min="0" step="1" value="${a.capacity || ''}"
+            placeholder="no limit" style="width:8rem"></label>
+        <div class="inline-add">
+          <button type="submit" class="btn btn-sm btn-primary">Post it &amp; get the link</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-act="final-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>`;
+}
+
+function finalPosted(a, canEdit) {
+  const url = `${location.origin}${location.pathname}?go=${a.finalCode}`;
+  return `
+    <div class="card final-live">
+      <h3>The final call is up</h3>
+      ${a.finalNote ? `<p class="quote">“${esc(a.finalNote)}”</p>` : ''}
+      <p class="hint">Send this to anyone, in or out of the plan. It shows what,
+        when and where, and lets them say they'll try — no joining, no account.</p>
+      <input type="text" readonly value="${esc(url)}" id="final-url" style="margin-top:.5rem">
+      <div class="inline-add">
+        <button class="btn btn-sm btn-primary" data-act="copy-final">Copy link</button>
+        <button class="btn btn-sm" data-act="copy-final-text">Copy with a message</button>
+        <a class="btn btn-sm" href="?go=${a.finalCode}">Open it</a>
+        ${canEdit ? `<button class="btn btn-sm btn-ghost" data-act="final-start">Edit</button>
+          <button class="btn btn-sm btn-danger" data-act="final-undo">Take it down</button>` : ''}
+      </div>
+    </div>`;
 }
 
 /** Edit everything the page shows, in one form. */
@@ -1020,9 +1089,94 @@ function renderAsk() {
   $('#panel-ask').innerHTML = html;
 }
 
+/* ============================================================== Final call
+ *
+ * A separate, self-contained page reached by its own short code. No plan, no
+ * roster, no date-finding — the deciding is over. One question: can you make
+ * it? Anyone can answer, including people who were never part of the planning.
+ * ========================================================================= */
+
+function renderFinal() {
+  const f = state.final;
+  const box = $('#view-final');
+  $('#view-landing').hidden = true;
+  $('#view-plan').hidden = true;
+  $('#loading').hidden = true;
+  $('#verdict').hidden = true;
+  $('#mode-pill').hidden = true;
+  $('#share-btn').hidden = true;
+  box.hidden = false;
+
+  if (!f) {
+    box.innerHTML = `<div class="card empty">
+      That link isn't live. It may have been taken down, or the address may be
+      mistyped.</div>`;
+    return;
+  }
+
+  const mine = api.myRsvp(f.code);
+  const coming = [...f.fromPlan, ...f.walkUps.filter(w => w.response === 'coming').map(w => w.name)];
+  const trying = f.walkUps.filter(w => w.response === 'trying');
+  const time = f.startTime
+    ? (f.endTime ? `${fmtTime(f.startTime)}–${fmtTime(f.endTime)}` : fmtTime(f.startTime))
+    : '';
+
+  box.innerHTML = `
+    <div class="card finalcard">
+      <span class="pill good">Final call</span>
+      <h1>${esc(f.title)}</h1>
+      ${f.detail ? `<p class="lede">${esc(f.detail)}</p>` : ''}
+
+      <div class="bigwhen">
+        <b>${esc(fmtLong(f.date))}</b>
+        ${time ? `<span>${esc(time)}</span>` : ''}
+      </div>
+
+      ${f.location ? `<p class="bigwhere">${f.locationUrl
+        ? `<a href="${esc(f.locationUrl)}" target="_blank" rel="noopener noreferrer">${esc(f.location)}</a>`
+        : esc(f.location)}</p>` : ''}
+
+      ${f.finalNote ? `<p class="callout">${esc(f.finalNote).replace(/\n/g, '<br>')}</p>` : ''}
+      ${f.notes ? `<div class="notes"><h4>Before you come</h4>
+        <p>${esc(f.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+
+      <div class="whoscoming">
+        <h4>${coming.length ? `${coming.length} coming` : 'Nobody has said yes yet'}${
+          f.capacity ? ` · ${Math.max(0, f.capacity - coming.length)} of ${f.capacity} spots left` : ''}</h4>
+        ${coming.length ? `<p>${coming.map(esc).join(', ')}</p>` : ''}
+        ${trying.length ? `<p class="trying">Trying: ${trying.map(w =>
+          esc(w.name) + (w.note ? ` (${esc(w.note)})` : '')).join(', ')}</p>` : ''}
+      </div>
+
+      ${mine ? `
+        <div class="respond">
+          <span>You said: ${mine.response === 'coming' ? "you're coming"
+            : mine.response === 'trying' ? "you'll try" : "you can't"}</span>
+          <div class="statusgroup">
+            ${[['coming', "I'm coming"], ['trying', "I'll try"], ['cant', "Can't"]].map(([v, l]) =>
+              `<button data-act="final-answer" data-val="${v}"
+                 aria-pressed="${mine.response === v}">${l}</button>`).join('')}
+          </div>
+          <p class="hint">Change it any time from this device.</p>
+        </div>` : `
+        <form data-act="final-reply" class="respond">
+          <span>Can you make it?</span>
+          <input name="name" type="text" placeholder="Your name" autocomplete="given-name" required>
+          <input name="note" type="text" placeholder="anything to add (optional)">
+          <div class="statusgroup" style="margin-top:.5rem">
+            ${[['coming', "I'm coming"], ['trying', "I'll try"], ['cant', "Can't"]].map(([v, l]) =>
+              `<button type="submit" name="response" value="${v}">${l}</button>`).join('')}
+          </div>
+          <p class="hint">No account, no signup. ${f.host ? `${esc(f.host)} will see it.` : ''}</p>
+        </form>`}
+    </div>
+    <p class="finalfoot">Made with <a href="./">Shmaybe</a></p>`;
+}
+
 /* ================================================================== render */
 
 function render() {
+  if (state.finalCode) return renderFinal();
   if (!state.plan) return renderLanding();
 
   $('#view-landing').hidden = true;
@@ -1427,6 +1581,43 @@ document.addEventListener('click', async e => {
 
     case 'go-group': state.tab = 'group'; render(); break;
     case 'go-when': state.tab = 'when'; render(); break;
+
+    case 'final-start': state.finalizing = currentActivity().id; render(); break;
+    case 'final-cancel': state.finalizing = null; render(); break;
+    case 'final-undo':
+      if (!confirm('Take the final call down? The link stops working, but it '
+                 + 'comes back with the same address if you post it again.')) break;
+      await guard(async () => {
+        await api.unfinalizeActivity(state.slug, state.me.token, currentActivity().id);
+        await refresh();
+        toast('Taken down.');
+      });
+      break;
+    case 'copy-final': {
+      const a = currentActivity();
+      copyText(`${location.origin}${location.pathname}?go=${a.finalCode}`, () => toast('Link copied.'));
+      break;
+    }
+    case 'copy-final-text': {
+      const a = currentActivity();
+      const url = `${location.origin}${location.pathname}?go=${a.finalCode}`;
+      const when = fmtWhen(a) || fmtLong(a.date);
+      copyText(`${a.title} — ${when}${a.location ? `, ${a.location}` : ''}.\n`
+             + `${a.finalNote ? a.finalNote + '\n' : ''}`
+             + `Say if you can make it: ${url}`, () => toast('Message copied.'));
+      break;
+    }
+
+    case 'final-answer':
+      await guard(async () => {
+        const mine = api.myRsvp(state.finalCode);
+        await api.updateFinalRsvp(state.finalCode, mine.token, btn.dataset.val, null);
+        api.rememberRsvp(state.finalCode, { ...mine, response: btn.dataset.val });
+        state.final = await api.getFinal(state.finalCode);
+        render();
+        toast('Updated.');
+      });
+      break;
     case 'go-you': state.tab = 'you'; render(); break;
     case 'show-join': state.showJoin = true; render(); break;
     case 'hide-join': state.showJoin = false; render(); break;
@@ -1591,6 +1782,38 @@ document.addEventListener('submit', async e => {
       }
     });
   }
+  if (e.target.dataset.act === 'final-form') {
+    e.preventDefault();
+    const f = e.target.elements;
+    await guard(async () => {
+      const res = await api.finalizeActivity(state.slug, state.me.token, e.target.dataset.val, {
+        date: f.date.value, startTime: f.startTime.value || null, endTime: f.endTime.value || null,
+        location: f.location.value.trim(), note: f.note.value.trim(),
+        capacity: f.capacity.value ? Number(f.capacity.value) : null,
+      });
+      state.finalizing = null;
+      await refresh();
+      toast('Posted. The link is ready to send.');
+      return res;
+    });
+    return;
+  }
+  if (e.target.dataset.act === 'final-reply') {
+    e.preventDefault();
+    // The clicked button carries the answer; submitter is set for button[value].
+    const response = e.submitter?.value || 'trying';
+    const f = e.target.elements;
+    const name = f.name.value.trim();
+    if (!name) return;
+    await guard(async () => {
+      const res = await api.finalRsvp(state.finalCode, name, response, f.note.value.trim());
+      api.rememberRsvp(state.finalCode, { token: res.token, name, response });
+      state.final = await api.getFinal(state.finalCode);
+      render();
+      toast(response === 'cant' ? 'Noted — thanks for saying.' : "You're on the list.");
+    });
+    return;
+  }
   if (e.target.dataset.act === 'details-form') {
     e.preventDefault();
     const f = e.target.elements;
@@ -1699,7 +1922,7 @@ function flashCopied() {
 // A cheap pulse every 10s while the tab is visible is plenty for this.
 
 async function poll() {
-  if (document.hidden || !state.slug || !state.plan) return;
+  if (document.hidden || state.finalCode || !state.slug || !state.plan) return;
   try {
     const p = await api.pulse(state.slug);
     if (p && p !== state.lastPulse) {
@@ -1715,6 +1938,18 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 
 (async function boot() {
   const params = new URLSearchParams(location.search);
+
+  // A final-call link is self-contained: no plan, no identity, no polling.
+  const code = params.get('go');
+  if (code) {
+    state.finalCode = code;
+    $('#loading').hidden = false;
+    try { state.final = await api.getFinal(code); }
+    catch (e) { console.warn('Could not load that final call:', e); state.final = null; }
+    renderFinal();
+    return;
+  }
+
   const slug = params.get('p');
   if (!slug) { renderLanding(); return; }
   state.slug = slug;

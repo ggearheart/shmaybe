@@ -76,6 +76,25 @@ export const addActivity = (slug, token, title, detail = '', mode = 'open', date
 export const updateActivityDetails = (slug, token, activityId, patch) =>
   rpc('update_activity_details', { p_slug: slug, p_token: token, p_activity: activityId, p_patch: patch });
 
+export const finalizeActivity = (slug, token, activityId, patch = {}) =>
+  rpc('finalize_activity', {
+    p_slug: slug, p_token: token, p_activity: activityId,
+    p_note: patch.note ?? '', p_date: patch.date || null,
+    p_start_time: patch.startTime || null, p_end_time: patch.endTime || null,
+    p_location: patch.location ?? null, p_capacity: patch.capacity ?? null,
+  });
+
+export const unfinalizeActivity = (slug, token, activityId) =>
+  rpc('unfinalize_activity', { p_slug: slug, p_token: token, p_activity: activityId });
+
+export const getFinal = code => rpc('get_final', { p_code: code });
+
+export const finalRsvp = (code, name, response, note) =>
+  rpc('final_rsvp', { p_code: code, p_name: name, p_response: response, p_note: note || '' });
+
+export const updateFinalRsvp = (code, token, response, note) =>
+  rpc('update_final_rsvp', { p_code: code, p_token: token, p_response: response, p_note: note ?? null });
+
 export const proposeDate = (slug, token, activityId, date, startTime, note) =>
   rpc('propose_date', { p_slug: slug, p_token: token, p_activity: activityId,
                         p_date: date, p_start_time: startTime || null, p_note: note || '' });

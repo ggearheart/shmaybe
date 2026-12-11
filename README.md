@@ -6,6 +6,11 @@ The centre of it is **one page per activity** — what it is, when, where, what
 to bring, who's coming — that anyone can open and read without signing up.
 Everything else exists to fill that page in.
 
+However it ends, there's a **final call**: a short public link that says this
+is happening, posted whatever the date-finder concluded. Anyone can open it —
+including people who were never part of the planning — see what and when and
+where, and say they're coming or that they'll try. No account, no joining.
+
 There are two ways to start, picked once when you create it:
 
 - **You know when.** Put the date up and ask everyone yes / no / maybe. Anyone
@@ -70,6 +75,13 @@ It models planning as a staged constraint search rather than a poll:
   hunting for herself in a list. An invite nobody took up can be withdrawn by
   the plan's owner or by whoever sent it; somebody who actually joined can only
   step out themselves.
+- **The final call** — planning ends whether or not it converged, and nothing
+  else in the app covers "we're going anyway, come if you can." The host posts
+  the details as they actually stand and gets a seven-character link. That link
+  is its own credential: it carries no plan slug, so a recipient sees the event
+  and the guest list but never the roster's constraints, and a walk-up is kept
+  out of the participant table so they can't be counted as a constraint on a
+  decision already made.
 - **Read a thread** — people answer by text whether or not you send them a
   link, so paste the group conversation in (or a screenshot of it) and Shmaybe
   splits it by speaker, matches names against the roster, and pulls each

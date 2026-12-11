@@ -76,6 +76,28 @@ do $$ begin
   end if;
 end $$;
 
+-- Added later: the final call. Planning ends whether or not it converged, and
+-- this is the broadcast after it — its own short code, so the link can go to
+-- somebody who was never part of the planning.
+alter table public.activities add column if not exists final_code   text unique;
+alter table public.activities add column if not exists finalized_at timestamptz;
+alter table public.activities add column if not exists final_note   text not null default '';
+
+-- Walk-ups are kept apart from participants on purpose: the date search is
+-- over, and somebody with no availability on record should not be counted as a
+-- constraint on a decision already made.
+create table if not exists public.final_rsvps (
+  id          uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete cascade,
+  name        text not null,
+  response    text not null default 'trying',   -- 'coming' | 'trying' | 'cant'
+  note        text not null default '',
+  edit_token  uuid not null default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists final_rsvps_activity_idx on public.final_rsvps(activity_id);
+
 -- A counter-proposal: "can't do the 5th, but the 12th works." It never changes
 -- the activity on its own — it tells the host what a different date would buy
 -- them, and they decide.
@@ -113,9 +135,10 @@ alter table public.activities   enable row level security;
 alter table public.participants enable row level security;
 alter table public.interests    enable row level security;
 alter table public.date_proposals enable row level security;
+alter table public.final_rsvps  enable row level security;
 
 revoke all on public.plans, public.activities, public.participants, public.interests,
-  public.date_proposals from anon, authenticated;
+  public.date_proposals, public.final_rsvps from anon, authenticated;
 
 -- --- Helpers ---------------------------------------------------------------
 
@@ -127,6 +150,14 @@ returns text language sql volatile as $$
     substr('abcdefghjkmnpqrstuvwxyz23456789',
            1 + floor(random() * 30)::int, 1), '')
   from generate_series(1, 12);
+$$;
+
+create or replace function public.shmaybe_code()
+returns text language sql volatile as $$
+  select string_agg(
+    substr('abcdefghjkmnpqrstuvwxyz23456789',
+           1 + floor(random() * 30)::int, 1), '')
+  from generate_series(1, 7);
 $$;
 
 create or replace function public.shmaybe_plan_id(p_slug text)
@@ -235,6 +266,8 @@ returns jsonb language sql stable security definer set search_path = public as $
                'startTime', a.start_time, 'endTime', a.end_time,
                'location', a.location, 'locationUrl', a.location_url,
                'notes', a.notes, 'capacity', a.capacity,
+               'finalCode', a.final_code, 'finalizedAt', a.finalized_at,
+               'finalNote', a.final_note,
                'proposals', coalesce((
                  select jsonb_agg(jsonb_build_object(
                           'id', dp.id, 'participantId', dp.participant_id,
@@ -281,40 +314,6 @@ returns timestamptz language sql stable security definer set search_path = publi
 $$;
 
 -- --- Write -----------------------------------------------------------------
-
-create or replace function public.create_plan(
-  p_title text, p_start date, p_end date, p_activity text, p_name text)
-returns jsonb language plpgsql volatile security definer set search_path = public as $$
-declare
-  v_slug text; v_plan uuid; v_act uuid; v_part uuid;
-  v_token uuid := gen_random_uuid();
-  v_name text := coalesce(nullif(trim(p_activity), ''), nullif(trim(p_title), ''));
-begin
-  if coalesce(v_name, '') = '' then raise exception 'Say what you want to do'; end if;
-  if p_end < p_start then raise exception 'The window ends before it starts'; end if;
-
-  loop
-    v_slug := public.shmaybe_slug();
-    exit when not exists (select 1 from public.plans where slug = v_slug);
-  end loop;
-
-  insert into public.plans (slug, title, window_start, window_end)
-  values (v_slug, v_name, p_start, p_end) returning id into v_plan;
-
-  insert into public.activities (plan_id, title, proposed_by)
-  values (v_plan, v_name, coalesce(trim(p_name), '')) returning id into v_act;
-
-  if coalesce(trim(p_name), '') <> '' then
-    insert into public.participants (plan_id, name, claim_token)
-    values (v_plan, trim(p_name), v_token) returning id into v_part;
-    insert into public.interests (participant_id, activity_id, level)
-    values (v_part, v_act, 'yes');
-    update public.plans set created_by = v_part where id = v_plan;
-  end if;
-
-  return jsonb_build_object('slug', v_slug, 'participantId', v_part, 'token', v_token);
-end;
-$$;
 
 -- Join a plan by name. Claims an unclaimed row of the same name if one exists
 -- (so an organizer can pre-seed the roster from texts and people slot in),
@@ -762,6 +761,260 @@ begin
 end;
 $$;
 
+-- The host can say what is happening regardless of what the solver
+-- concluded, so every detail is settable in this one call.
+create or replace function public.finalize_activity(
+  p_slug text, p_token uuid, p_activity uuid,
+  p_note text default '',
+  p_date date default null, p_start_time time default null, p_end_time time default null,
+  p_location text default null, p_capacity int default null)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_part uuid := public.shmaybe_auth(p_slug, p_token);
+  v_name text;
+  v_code text;
+  v_date date;
+begin
+  if v_part is null then raise exception 'Join the plan first'; end if;
+  select name into v_name from public.participants where id = v_part;
+
+  if not exists (select 1 from public.activities a
+                 where a.id = p_activity and a.plan_id = public.shmaybe_plan_id(p_slug)
+                   and (a.proposed_by = v_name or coalesce(a.proposed_by, '') = '')) then
+    raise exception 'Only the person who put this up can post the final details';
+  end if;
+
+  update public.activities set
+    decided_date = coalesce(p_date, decided_date),
+    start_time   = coalesce(p_start_time, start_time),
+    end_time     = coalesce(p_end_time, end_time),
+    location     = coalesce(p_location, location),
+    capacity     = case when p_capacity is null then capacity else nullif(p_capacity, 0) end,
+    final_note   = coalesce(trim(p_note), final_note)
+  where id = p_activity
+  returning decided_date into v_date;
+
+  -- "Final" with no date is not a final call; it's still a question.
+  if v_date is null then
+    raise exception 'A final call needs a date — that is the one detail people act on';
+  end if;
+
+  loop
+    select final_code into v_code from public.activities where id = p_activity;
+    exit when v_code is not null;
+    begin
+      update public.activities set final_code = public.shmaybe_code() where id = p_activity;
+    exception when unique_violation then
+      null;   -- astronomically unlikely; just draw again
+    end;
+  end loop;
+
+  update public.activities set finalized_at = coalesce(finalized_at, now()) where id = p_activity;
+
+  -- Keep the date inside the window so it stays visible in candidate lists.
+  update public.plans set
+    window_start = least(window_start, v_date),
+    window_end   = greatest(window_end, v_date),
+    updated_at   = now()
+  where id = public.shmaybe_plan_id(p_slug);
+
+  return jsonb_build_object('code', v_code, 'date', v_date);
+end;
+$$;
+
+create or replace function public.unfinalize_activity(p_slug text, p_token uuid, p_activity uuid)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_part uuid := public.shmaybe_auth(p_slug, p_token);
+  v_name text;
+begin
+  if v_part is null then raise exception 'Join the plan first'; end if;
+  select name into v_name from public.participants where id = v_part;
+
+  -- The code is kept, so an old link starts working again if it is reposted
+  -- rather than silently pointing at nothing forever.
+  update public.activities set finalized_at = null
+   where id = p_activity and plan_id = public.shmaybe_plan_id(p_slug)
+     and (proposed_by = v_name or coalesce(proposed_by, '') = '');
+
+  if not found then raise exception 'Only the person who put this up can take it back'; end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.unfinalize_activity(p_slug text, p_token uuid, p_activity uuid)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_part uuid := public.shmaybe_auth(p_slug, p_token);
+  v_name text;
+begin
+  if v_part is null then raise exception 'Join the plan first'; end if;
+  select name into v_name from public.participants where id = v_part;
+
+  -- The code is kept, so an old link starts working again if it is reposted
+  -- rather than silently pointing at nothing forever.
+  update public.activities set finalized_at = null
+   where id = p_activity and plan_id = public.shmaybe_plan_id(p_slug)
+     and (proposed_by = v_name or coalesce(proposed_by, '') = '');
+
+  if not found then raise exception 'Only the person who put this up can take it back'; end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- The public page. Deliberately narrow: what, when, where, who is coming.
+-- No plan slug, no constraints, no roster internals.
+create or replace function public.get_final(p_code text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'code', a.final_code,
+    'title', a.title,
+    'detail', a.detail,
+    'notes', a.notes,
+    'finalNote', a.final_note,
+    'date', a.decided_date,
+    'startTime', a.start_time,
+    'endTime', a.end_time,
+    'location', a.location,
+    'locationUrl', a.location_url,
+    'capacity', a.capacity,
+    'host', a.proposed_by,
+    'finalizedAt', a.finalized_at,
+    -- People from the plan who said yes, by first name only.
+    'fromPlan', coalesce((
+      select jsonb_agg(p.name order by p.name)
+      from public.interests i
+      join public.participants p on p.id = i.participant_id
+      where i.activity_id = a.id and i.level = 'yes'), '[]'::jsonb),
+    'walkUps', coalesce((
+      select jsonb_agg(jsonb_build_object('name', f.name, 'response', f.response, 'note', f.note)
+             order by f.created_at)
+      from public.final_rsvps f
+      where f.activity_id = a.id and f.response <> 'cant'), '[]'::jsonb)
+  )
+  from public.activities a
+  where a.final_code = p_code and a.finalized_at is not null and not a.archived;
+$$;
+
+create or replace function public.final_rsvp(
+  p_code text, p_name text, p_response text default 'trying', p_note text default '')
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_act uuid;
+  v_id uuid;
+  v_token uuid;
+begin
+  if coalesce(trim(p_name), '') = '' then raise exception 'What should we call you?'; end if;
+  if p_response not in ('coming', 'trying', 'cant') then
+    raise exception 'Unknown response %', p_response;
+  end if;
+
+  select id into v_act from public.activities
+   where final_code = p_code and finalized_at is not null and not archived;
+  if v_act is null then raise exception 'That link is not live'; end if;
+
+  insert into public.final_rsvps (activity_id, name, response, note)
+  values (v_act, trim(p_name), p_response, coalesce(trim(p_note), ''))
+  returning id, edit_token into v_id, v_token;
+
+  return jsonb_build_object('id', v_id, 'token', v_token);
+end;
+$$;
+
+create or replace function public.update_final_rsvp(
+  p_code text, p_token uuid, p_response text, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare v_act uuid;
+begin
+  if p_response not in ('coming', 'trying', 'cant') then
+    raise exception 'Unknown response %', p_response;
+  end if;
+  select id into v_act from public.activities
+   where final_code = p_code and finalized_at is not null and not archived;
+  if v_act is null then raise exception 'That link is not live'; end if;
+
+  update public.final_rsvps set
+    response = p_response,
+    note = coalesce(p_note, note),
+    updated_at = now()
+  where activity_id = v_act and edit_token = p_token;
+
+  if not found then raise exception 'That reply is not yours'; end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.final_rsvp(
+  p_code text, p_name text, p_response text default 'trying', p_note text default '')
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_act uuid;
+  v_id uuid;
+  v_token uuid;
+begin
+  if coalesce(trim(p_name), '') = '' then raise exception 'What should we call you?'; end if;
+  if p_response not in ('coming', 'trying', 'cant') then
+    raise exception 'Unknown response %', p_response;
+  end if;
+
+  select id into v_act from public.activities
+   where final_code = p_code and finalized_at is not null and not archived;
+  if v_act is null then raise exception 'That link is not live'; end if;
+
+  insert into public.final_rsvps (activity_id, name, response, note)
+  values (v_act, trim(p_name), p_response, coalesce(trim(p_note), ''))
+  returning id, edit_token into v_id, v_token;
+
+  return jsonb_build_object('id', v_id, 'token', v_token);
+end;
+$$;
+
+create or replace function public.update_final_rsvp(
+  p_code text, p_token uuid, p_response text, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare v_act uuid;
+begin
+  if p_response not in ('coming', 'trying', 'cant') then
+    raise exception 'Unknown response %', p_response;
+  end if;
+  select id into v_act from public.activities
+   where final_code = p_code and finalized_at is not null and not archived;
+  if v_act is null then raise exception 'That link is not live'; end if;
+
+  update public.final_rsvps set
+    response = p_response,
+    note = coalesce(p_note, note),
+    updated_at = now()
+  where activity_id = v_act and edit_token = p_token;
+
+  if not found then raise exception 'That reply is not yours'; end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.update_final_rsvp(
+  p_code text, p_token uuid, p_response text, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare v_act uuid;
+begin
+  if p_response not in ('coming', 'trying', 'cant') then
+    raise exception 'Unknown response %', p_response;
+  end if;
+  select id into v_act from public.activities
+   where final_code = p_code and finalized_at is not null and not archived;
+  if v_act is null then raise exception 'That link is not live'; end if;
+
+  update public.final_rsvps set
+    response = p_response,
+    note = coalesce(p_note, note),
+    updated_at = now()
+  where activity_id = v_act and edit_token = p_token;
+
+  if not found then raise exception 'That reply is not yours'; end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 -- --- Grants ----------------------------------------------------------------
 -- The functions are the entire API surface.
 
@@ -787,6 +1040,11 @@ revoke execute on function
   public.update_window(text, uuid, date, date),
   public.invite_participant(text, uuid, text),
   public.remove_participant(text, uuid, uuid),
+  public.finalize_activity(text, uuid, uuid, text, date, time, time, text, int),
+  public.unfinalize_activity(text, uuid, uuid),
+  public.get_final(text),
+  public.final_rsvp(text, text, text, text),
+  public.update_final_rsvp(text, uuid, text, text),
   public.plan_pulse(text),
   public.shmaybe_apply_patch(uuid, jsonb),
   public.shmaybe_owner(uuid),
@@ -814,6 +1072,11 @@ grant execute on function
   public.update_window(text, uuid, date, date),
   public.invite_participant(text, uuid, text),
   public.remove_participant(text, uuid, uuid),
+  public.finalize_activity(text, uuid, uuid, text, date, time, time, text, int),
+  public.unfinalize_activity(text, uuid, uuid),
+  public.get_final(text),
+  public.final_rsvp(text, text, text, text),
+  public.update_final_rsvp(text, uuid, text, text),
   public.plan_pulse(text)
 to anon, authenticated;
 

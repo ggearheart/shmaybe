@@ -87,6 +87,7 @@ export async function getPlan(slug) {
     // fallback for data that predates the one-level model.
     title: p.activities[0]?.title || p.title,
     ownerId: p.createdBy || p.participants[0]?.id || null,
+    activities: p.activities.map(a => ({ ...a, finalRsvps: undefined })),
     participants: p.participants.map(({ claimToken, ...rest }) => ({ ...rest, claimed: !!claimToken })),
   };
 }
@@ -297,6 +298,105 @@ export async function updateActivityDetails(slug, token, activityId, patch) {
     if (patch.date > p.window.end) p.window.end = patch.date;
   }
   p.updatedAt = stamp();
+  write(d);
+  return { ok: true };
+}
+
+const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const shortCode = () => Array.from({ length: 7 },
+  () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
+
+function ownedActivity(d, slug, token, activityId) {
+  const me = auth(d, slug, token);
+  const a = plan(d, slug).activities.find(x => x.id === activityId);
+  if (!a || !(a.proposedBy === me.name || !a.proposedBy)) {
+    throw new Error('Only the person who put this up can post the final details');
+  }
+  return a;
+}
+
+export async function finalizeActivity(slug, token, activityId, patch = {}) {
+  const d = db();
+  const a = ownedActivity(d, slug, token, activityId);
+  const p = plan(d, slug);
+  if (patch.date) a.date = patch.date;
+  if (patch.startTime) a.startTime = patch.startTime;
+  if (patch.endTime) a.endTime = patch.endTime;
+  if (patch.location != null) a.location = patch.location;
+  if (patch.capacity != null) a.capacity = Number(patch.capacity) || null;
+  if (patch.note != null) a.finalNote = patch.note;
+
+  if (!a.date) throw new Error('A final call needs a date — that is the one detail people act on');
+
+  a.finalCode = a.finalCode || shortCode();
+  a.finalizedAt = a.finalizedAt || stamp();
+  if (a.date < p.window.start) p.window.start = a.date;
+  if (a.date > p.window.end) p.window.end = a.date;
+  p.updatedAt = stamp();
+  write(d);
+  return { code: a.finalCode, date: a.date };
+}
+
+export async function unfinalizeActivity(slug, token, activityId) {
+  const d = db();
+  const a = ownedActivity(d, slug, token, activityId);
+  a.finalizedAt = null;          // the code is kept, so reposting revives the link
+  plan(d, slug).updatedAt = stamp();
+  write(d);
+  return { ok: true };
+}
+
+/** Find a live final call by its code alone — no slug, no token. */
+function byCode(d, code) {
+  for (const p of Object.values(d.plans || {})) {
+    const a = (p.activities || []).find(x => x.finalCode === code && x.finalizedAt);
+    if (a) return { plan: p, activity: a };
+  }
+  return null;
+}
+
+export async function getFinal(code) {
+  const d = db();
+  const hit = byCode(d, code);
+  if (!hit) return null;
+  const { plan: p, activity: a } = hit;
+  return {
+    code: a.finalCode, title: a.title, detail: a.detail, notes: a.notes,
+    finalNote: a.finalNote || '', date: a.date, startTime: a.startTime, endTime: a.endTime,
+    location: a.location, locationUrl: a.locationUrl, capacity: a.capacity,
+    host: a.proposedBy, finalizedAt: a.finalizedAt,
+    fromPlan: p.participants.filter(x => x.interests?.[a.id]?.level === 'yes')
+      .map(x => x.name).sort(),
+    walkUps: (a.finalRsvps || []).filter(r => r.response !== 'cant')
+      .map(r => ({ name: r.name, response: r.response, note: r.note })),
+  };
+}
+
+export async function finalRsvp(code, name, response = 'trying', note = '') {
+  if (!String(name || '').trim()) throw new Error('What should we call you?');
+  if (!['coming', 'trying', 'cant'].includes(response)) throw new Error(`Unknown response ${response}`);
+  const d = db();
+  const hit = byCode(d, code);
+  if (!hit) throw new Error('That link is not live');
+  hit.activity.finalRsvps = hit.activity.finalRsvps || [];
+  const row = { id: uuid(), name: String(name).trim(), response, note: String(note || '').trim(),
+                editToken: uuid(), createdAt: stamp() };
+  hit.activity.finalRsvps.push(row);
+  hit.plan.updatedAt = stamp();
+  write(d);
+  return { id: row.id, token: row.editToken };
+}
+
+export async function updateFinalRsvp(code, token, response, note) {
+  if (!['coming', 'trying', 'cant'].includes(response)) throw new Error(`Unknown response ${response}`);
+  const d = db();
+  const hit = byCode(d, code);
+  if (!hit) throw new Error('That link is not live');
+  const row = (hit.activity.finalRsvps || []).find(r => r.editToken === token);
+  if (!row) throw new Error('That reply is not yours');
+  row.response = response;
+  if (note != null) row.note = note;
+  hit.plan.updatedAt = stamp();
   write(d);
   return { ok: true };
 }

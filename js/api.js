@@ -42,6 +42,11 @@ export const updateActivity    = (...a) => driver.updateActivity(...a);
 export const updateWindow      = (...a) => driver.updateWindow(...a);
 export const archiveActivity   = (...a) => driver.archiveActivity(...a);
 export const updateActivityDetails = (...a) => driver.updateActivityDetails(...a);
+export const finalizeActivity  = (...a) => driver.finalizeActivity(...a);
+export const unfinalizeActivity = (...a) => driver.unfinalizeActivity(...a);
+export const getFinal          = (...a) => driver.getFinal(...a);
+export const finalRsvp         = (...a) => driver.finalRsvp(...a);
+export const updateFinalRsvp   = (...a) => driver.updateFinalRsvp(...a);
 export const proposeDate       = (...a) => driver.proposeDate(...a);
 export const withdrawDateProposal = (...a) => driver.withdrawDateProposal(...a);
 export const updatePlan        = (...a) => driver.updatePlan(...a);
@@ -65,6 +70,20 @@ export function forgetIdentity(slug) {
   delete all[slug];
   localStorage.setItem(ID_KEY, JSON.stringify(all));
 }
+/* --- Your reply on a final-call link, so you can change it later. ------- */
+
+const RSVP_KEY = 'shmaybe.finalrsvp.v1';
+
+function rsvps() {
+  try { return JSON.parse(localStorage.getItem(RSVP_KEY)) || {}; } catch { return {}; }
+}
+export function myRsvp(code) { return rsvps()[code] || null; }
+export function rememberRsvp(code, v) {
+  const all = rsvps();
+  all[code] = v;
+  localStorage.setItem(RSVP_KEY, JSON.stringify(all));
+}
+
 /** Plans this browser has been part of, for the landing page. */
 export function knownPlans() {
   return Object.entries(identities()).map(([slug, v]) => ({ slug, ...v }));
