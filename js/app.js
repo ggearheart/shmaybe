@@ -50,7 +50,7 @@ const state = {
   editingActivity: null,
   editingDetails: null,
   showJoin: false,
-  showAll: { upcoming: false, past: false },
+  showAll: { upcoming: false, pending: false, past: false },
   finalizing: null,
   finalCode: null,      // set when the URL is a ?go= link
   final: null,          // the payload behind that code
@@ -159,7 +159,7 @@ function eventRow(c, past) {
 
   return `
     <a class="eventrow${past ? ' is-past' : ''}" href="?p=${encodeURIComponent(c.slug)}&a=${c.activityId}">
-      <span class="eventwhen${soon ? ' soon' : ''}${!c.date ? ' nodate' : ''}">${esc(when)}</span>
+      ${c.date ? `<span class="eventwhen${soon ? ' soon' : ''}">${esc(when)}</span>` : ''}
       <span class="eventmain">
         <b>${esc(c.title)}</b>
         ${bits.length ? `<small>${esc(bits.join(' · '))}</small>` : ''}
@@ -192,34 +192,35 @@ async function loadYourEvents() {
   if (!cards.length) { box.innerHTML = ''; return; }
 
   const today = todayYMD();
-  // Undated first, not last. A trip with no date yet is the one still needing
-  // a decision, and sorting it behind every scheduled thing buried exactly the
-  // plan you just made — the five-row cut would hide it completely.
-  const upcoming = cards.filter(c => !c.date || c.date >= today)
-    .sort((a, b) => {
-      if (!a.date && !b.date) return 0;
-      if (!a.date) return -1;
-      if (!b.date) return 1;
-      return a.date.localeCompare(b.date);
-    });
+  // Order this browser joined them in — the closest thing to "newest" the
+  // cards carry, and good enough to put the plan you just made first.
+  const joined = new Map(known.map((k, n) => [k.slug, n]));
+
+  const upcoming = cards.filter(c => c.date && c.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const pending = cards.filter(c => !c.date)
+    .sort((a, b) => (joined.get(b.slug) ?? 0) - (joined.get(a.slug) ?? 0));
   const past = cards.filter(c => c.date && c.date < today)
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const section = (title, list, isPast) => {
+  const section = (key, title, hint, list) => {
     if (!list.length) return '';
-    const showAll = state.showAll[isPast ? 'past' : 'upcoming'];
+    const showAll = state.showAll[key];
     const shown = showAll ? list : list.slice(0, SHOWN);
     return `
       <div class="card">
         <h3>${title}${list.length > SHOWN ? ` <span class="alt">${list.length}</span>` : ''}</h3>
-        <div class="eventlist">${shown.map(c => eventRow(c, isPast)).join('')}</div>
-        ${list.length > SHOWN ? `<button class="linkbtn" data-act="show-all"
-          data-val="${isPast ? 'past' : 'upcoming'}">
+        ${hint ? `<p class="hint">${hint}</p>` : ''}
+        <div class="eventlist">${shown.map(c => eventRow(c, key === 'past')).join('')}</div>
+        ${list.length > SHOWN ? `<button class="linkbtn" data-act="show-all" data-val="${key}">
           ${showAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}
       </div>`;
   };
 
-  box.innerHTML = section('Coming up', upcoming, false) + section('Already happened', past, true);
+  box.innerHTML =
+      section('upcoming', 'Upcoming', '', upcoming)
+    + section('pending', 'Pending', 'No date yet — still being worked out.', pending)
+    + section('past', 'Past', '', past);
 }
 
 
