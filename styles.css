@@ -616,3 +616,7 @@ dialog select {
 }
 .finalfoot { text-align: center; font-size: .78rem; color: var(--ink-3); margin-top: .8rem; }
 .finalfoot a { color: var(--ink-3); }
+
+/* Links inside text people typed. */
+.callout a, .notes a, .quote a { color: var(--brand); text-decoration: underline; }
+.callout a { word-break: break-word; }

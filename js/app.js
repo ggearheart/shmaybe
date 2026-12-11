@@ -16,6 +16,30 @@ const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/**
+ * Escape first, then turn any URL in the text into a link, so a map pin or a
+ * ticket page someone pastes into a note is tappable rather than something to
+ * retype. Running on the escaped string is what keeps this safe: there is no
+ * raw `<` left to match, and an `&` inside a URL is already `&amp;`, which is
+ * what an href attribute wants anyway. Trailing punctuation is left outside
+ * the link, because "see maps.example.com." should not include the full stop.
+ */
+function linkify(text) {
+  return esc(text).replace(
+    /\b(https?:\/\/|www\.)[^\s<]+/gi,
+    m => {
+      const trail = m.match(/[.,:;!?)\]]+$/);
+      const url = trail ? m.slice(0, -trail[0].length) : m;
+      if (!url) return m;
+      const href = /^www\./i.test(url) ? `https://${url}` : url;
+      return `<a href="${href}" target="_blank" rel="noopener noreferrer">${url}</a>`
+           + (trail ? trail[0] : '');
+    });
+}
+
+/** Free text that may contain links, with newlines kept. */
+const richText = t => linkify(t).replace(/\n/g, '<br>');
+
 const state = {
   slug: null,
   plan: null,
@@ -458,7 +482,7 @@ function renderActivity() {
         ${a.proposedBy ? `<div><dt>Host</dt><dd>${esc(a.proposedBy)}</dd></div>` : ''}
       </dl>
 
-      ${a.notes ? `<div class="notes"><h4>Before you come</h4><p>${esc(a.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+      ${a.notes ? `<div class="notes"><h4>Before you come</h4><p>${richText(a.notes)}</p></div>` : ''}
 
       ${me ? respondBlock(a, mine, open, t) : `
         <div class="joinbar">
@@ -628,7 +652,7 @@ function finalPosted(a, canEdit) {
   return `
     <div class="card final-live">
       <h3>The final call is up</h3>
-      ${a.finalNote ? `<p class="quote">“${esc(a.finalNote)}”</p>` : ''}
+      ${a.finalNote ? `<p class="quote">“${linkify(a.finalNote)}”</p>` : ''}
       <p class="hint">Send this to anyone, in or out of the plan. It shows what,
         when and where, and lets them say they'll try — no joining, no account.</p>
       <input type="text" readonly value="${esc(url)}" id="final-url" style="margin-top:.5rem">
@@ -1096,9 +1120,15 @@ function renderAsk() {
  * it? Anyone can answer, including people who were never part of the planning.
  * ========================================================================= */
 
+/** Tab, bookmark, history entry and the mobile share sheet all read this. */
+function setPageTitle(name) {
+  document.title = name ? `${name} — Shmaybe` : 'Shmaybe';
+}
+
 function renderFinal() {
   const f = state.final;
   const box = $('#view-final');
+  setPageTitle(f ? f.title : null);
   $('#view-landing').hidden = true;
   $('#view-plan').hidden = true;
   $('#loading').hidden = true;
@@ -1136,9 +1166,9 @@ function renderFinal() {
         ? `<a href="${esc(f.locationUrl)}" target="_blank" rel="noopener noreferrer">${esc(f.location)}</a>`
         : esc(f.location)}</p>` : ''}
 
-      ${f.finalNote ? `<p class="callout">${esc(f.finalNote).replace(/\n/g, '<br>')}</p>` : ''}
+      ${f.finalNote ? `<p class="callout">${richText(f.finalNote)}</p>` : ''}
       ${f.notes ? `<div class="notes"><h4>Before you come</h4>
-        <p>${esc(f.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+        <p>${richText(f.notes)}</p></div>` : ''}
 
       <div class="whoscoming">
         <h4>${coming.length ? `${coming.length} coming` : 'Nobody has said yes yet'}${
@@ -1183,6 +1213,7 @@ function render() {
   $('#view-plan').hidden = false;
   $('#loading').hidden = true;
 
+  setPageTitle(currentActivity()?.title || state.plan.title);
   renderHead();
 
   if (state.me && !meRow()) {
