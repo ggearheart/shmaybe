@@ -189,12 +189,19 @@ async function loadYourEvents() {
     return;
   }
 
-  api.pruneIdentities(cards.map(c => c.slug));
   if (!cards.length) { box.innerHTML = ''; return; }
 
   const today = todayYMD();
+  // Undated first, not last. A trip with no date yet is the one still needing
+  // a decision, and sorting it behind every scheduled thing buried exactly the
+  // plan you just made — the five-row cut would hide it completely.
   const upcoming = cards.filter(c => !c.date || c.date >= today)
-    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    .sort((a, b) => {
+      if (!a.date && !b.date) return 0;
+      if (!a.date) return -1;
+      if (!b.date) return 1;
+      return a.date.localeCompare(b.date);
+    });
   const past = cards.filter(c => c.date && c.date < today)
     .sort((a, b) => b.date.localeCompare(a.date));
 
